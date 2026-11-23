@@ -3,10 +3,10 @@ main = "src/index.ts"
 compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat"]
 
-# Base de conhecimento (.md) e fatos (.yaml) entram no bundle como texto.
+# A base de conhecimento (.md) entra no bundle como texto.
 [[rules]]
 type = "Text"
-globs = ["**/*.md", "**/*.yaml"]
+globs = ["**/*.md"]
 fallthrough = true
 
 [[d1_databases]]

@@ -77,15 +77,14 @@ bot-atendimento/
     index.ts             # fetch + scheduled handlers do Worker
     webhook/             # verificação de assinatura e roteamento de eventos
     session/             # Durable Object ContactSession
-    brain/               # prompt, chamada ao Claude, schema, validador
+    brain/               # prompt, chamada ao Claude, schema, base de conhecimento
     whatsapp/            # cliente YCloud (envio, templates, digitando)
     handoff/             # pausa, avisos ao professor
     followup/            # agendamento e envio de follow-ups
     store/               # acesso ao D1
     config.ts            # leitura e validação de vars e secrets
   knowledge/
-    base.md              # texto da academia (fictício até a base real chegar)
-    facts.yaml           # preços, horários, endereço, links
+    base.md              # texto da academia, com preços, horários e links (fictício até a base real chegar)
   migrations/            # SQL do D1
   evals/
     cases.yaml           # perguntas reais com asserções
@@ -192,13 +191,13 @@ Os nomes marcados "confirmar" devem ser conferidos na [referência de webhooks d
 
 - Modelo `claude-haiku-5-5`, thinking desligado (`thinking: {type: "disabled"}`, aceito no Haiku 5.5 com esforço até `high`) e `max_tokens` em torno de 400.
 - **Prompt em camadas, nesta ordem, para o cache funcionar:**
-  1. `system`: regras de comportamento, depois `knowledge/base.md` e a lista de placeholders disponíveis gerada de `facts.yaml`, sem os valores. Breakpoint de cache com `ttl: "1h"` no fim desse bloco.
+  1. `system`: regras de comportamento, depois `knowledge/base.md` inteira, com preços e horários no próprio texto. Breakpoint de cache com `ttl: "1h"` no fim desse bloco.
   2. `messages`: últimas 12 mensagens da conversa e o turno novo. Data, hora e etapa do lead entram aqui, nunca no `system`.
 - **Saída em JSON**, com `output_config.format` e este esquema:
 
 ```json
 {
-  "reply": "texto com placeholders como {{preco.mensal}}",
+  "reply": "texto da resposta",
   "intent": "preco | horario | localizacao | agendamento | aluno | outro",
   "stage": "novo | interessado | link_enviado | aluno",
   "escalate": false,
@@ -213,20 +212,18 @@ Os nomes marcados "confirmar" devem ser conferidos na [referência de webhooks d
   - `confidence` abaixo de 0,6 escala **(decisão do Claude)**.
 - Registrar tokens de entrada, saída e cache em `messages.meta` para acompanhar o custo.
 
-### 10.4 Validação e envio
+### 10.4 Envio
 
-1. Substituir cada `{{chave}}` pelo valor de `facts.yaml`. Placeholder desconhecido reprova a resposta.
-2. **Validador:** reprova se o texto final tiver valor em reais, horário, porcentagem ou data que não veio de um placeholder. Na prática, faz o check no texto antes da substituição: qualquer dígito fora de placeholder reprova. Exceção: números citados pelo próprio lead no turno.
-3. Reprovou: escala com resposta fixa, sem enviar o texto da IA.
-4. Limite de 60 palavras e no máximo 1 pergunta por resposta. Acima disso, reprova.
-5. Primeira resposta da sessão (sem mensagem nos últimos 2 dias): prefixar o aviso fixo "Oi! Sou a assistente virtual da RBoxe..." com o link da política de privacidade **(decisão do Claude: texto e duração da sessão)**.
-6. Enviar como uma única mensagem de texto pela YCloud.
-7. Gravar a resposta, a etapa e incrementar `bot_replies_today`.
-8. Se a etapa virou `link_enviado` ou o lead ficou sem responder, agendar follow-up (10.8).
+Nesta versão não há placeholders nem validador por código (decisão do dono, 2026-11-23): a resposta da IA é enviada como veio, e o prompt pede para usar só valores da base, no máximo 60 palavras e 1 pergunta. O validador está na seção 18.
+
+1. Primeira resposta da sessão (sem mensagem nos últimos 2 dias): prefixar o aviso fixo "Oi! Sou a assistente virtual da RBoxe..." com o link da política de privacidade **(decisão do Claude: texto e duração da sessão)**.
+2. Enviar como uma única mensagem de texto pela YCloud.
+3. Gravar a resposta, a etapa e incrementar `bot_replies_today`.
+4. Se a etapa virou `link_enviado` ou o lead ficou sem responder, agendar follow-up (10.8).
 
 ### 10.5 Escalonamento
 
-Gatilhos: pré-filtro, mídia, `escalate: true`, confiança baixa, validador reprovado, erro da IA, recusa, limite diário, e a mesma intenção repetida 2 vezes sem avanço de etapa.
+Gatilhos: pré-filtro, mídia, `escalate: true`, confiança baixa, erro da IA, recusa, limite diário, e a mesma intenção repetida 2 vezes sem avanço de etapa.
 
 Ao escalar:
 
@@ -288,27 +285,26 @@ A configuração por número (telefone, horário, professores, base e fatos) dev
 Até chegar a base real:
 
 - `knowledge/base.md` com modalidades, níveis, o que levar na aula experimental, estrutura do CT, perguntas frequentes e regras de conduta.
-- `knowledge/facts.yaml` com valores claramente fictícios: planos e preços, grade de horários, endereço, link de agendamento e link da política de privacidade.
+- Planos e preços, grade de horários, endereço, link de agendamento e link da política de privacidade ficam no próprio `base.md`, com valores claramente fictícios.
 
 Os valores fictícios devem ser óbvios, por exemplo `R$ 999`, para ninguém confundir com os reais.
 
 ## 14. Testes
 
-- **Unitários:** validador de placeholders e números, pré-filtro, heurística de junção, regras de pausa e de follow-up, verificação de assinatura.
+- **Unitários:** pré-filtro, heurística de junção, regras de pausa e de follow-up, verificação de assinatura.
 - **Integração (Vitest no runtime de Workers):** webhook → Durable Object → D1, com a Anthropic e a YCloud simuladas. Inclui eco durante a pausa, mensagens em rajada, reenvio de webhook duplicado e opt-out.
 - **Evals (`evals/cases.yaml`):** de 60 a 100 perguntas, começando com cerca de 20 fictícias, mais 15 armadilhas: injeção de prompt, pedido de desconto inexistente, lesão, assunto fora da academia e menor de idade. Cada caso diz se deve escalar, que placeholders deve usar e se deve ter o link. Roda contra a API de verdade, manualmente, com custo de centavos.
 
 ## 15. Observabilidade
 
 - Workers Logs com um log estruturado por turno: contato com hash, intenção, escalou ou não, motivo, latência e tokens.
-- Consultas SQL prontas em `docs/queries.sql`: taxa de escalonamento, respostas por conversa, links enviados, validador reprovado e custo estimado por dia.
+- Consultas SQL prontas em `docs/queries.sql`: taxa de escalonamento, respostas por conversa, links enviados e custo estimado por dia.
 
 ## 16. O que fica a cargo do builder
 
 - Nomes exatos de funções, arquivos e tabelas.
 - Estrutura interna dos módulos e como injetar dependências para testes.
 - Formato exato do prompt de sistema, desde que siga as regras da seção 10.
-- Escolha de biblioteca YAML que funcione no runtime de Workers.
 
 ## 17. Pendências externas
 
@@ -317,3 +313,7 @@ Os valores fictícios devem ser óbvios, por exemplo `R$ 999`, para ninguém con
 - Aprovação do template de utilidade do aviso.
 - Base de conhecimento real, link de agendamento e números dos professores.
 - Chave da Anthropic da academia, para trocar a pessoal antes de produção.
+
+## 18. Pendências antes de finalizar o projeto
+
+- **Validador de respostas:** barrar valores em reais, horários e porcentagens que não estejam na base de conhecimento (números escritos pelo lead continuam liberados) e checar por código o limite de 60 palavras e 1 pergunta. Adiado por decisão do dono em 2026-11-23.

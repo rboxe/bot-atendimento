@@ -6,7 +6,7 @@
 
 **Arquitetura:** o Worker valida e grava cada webhook e o encaminha a um Durable Object por contato, que junta mensagens e processa um turno de cada vez. Estado e tarefas ficam no D1, e um Cron executa follow-ups, reavisos e limpeza. Toda chamada externa (Anthropic, YCloud, relógio) passa por interfaces injetadas, para os testes usarem versões falsas.
 
-**Stack:** TypeScript (`strict`), Cloudflare Workers + Durable Objects (com SQLite) + D1 + Cron Triggers, Wrangler, `@anthropic-ai/sdk`, `yaml`, Vitest com `@cloudflare/vitest-pool-workers`, Node 24 local e Terraform com o provider `cloudflare/cloudflare` 5.x (infra já criada).
+**Stack:** TypeScript (`strict`), Cloudflare Workers + Durable Objects (com SQLite) + D1 + Cron Triggers, Wrangler, `@anthropic-ai/sdk`, `yaml` (só nas avaliações), Vitest com `@cloudflare/vitest-pool-workers`, Node 24 local e Terraform com o provider `cloudflare/cloudflare` 5.x (infra já criada).
 
 **Spec:** `docs/superpowers/specs/2026-11-17-bot-whatsapp-vix-design.md`
 
@@ -15,8 +15,8 @@
 - Modelo `claude-haiku-5-5`, `thinking: {type: "disabled"}`, `max_tokens: 400`, timeout de 8 s.
 - Cache de 1 hora (`cache_control: {type: "ephemeral", ttl: "1h"}`) no fim do bloco `system`. Nada variável (data, hora, etapa, nome) dentro do `system`.
 - Histórico enviado à IA: últimas 12 mensagens. Nunca enviar o telefone do contato.
-- Resposta do bot: no máximo 60 palavras e 1 ponto de interrogação, em uma única mensagem.
-- Nenhum dígito na resposta da IA fora de placeholder `{{chave}}`, exceto números presentes na mensagem do lead no mesmo turno.
+- Resposta do bot: no máximo 60 palavras e 1 ponto de interrogação, em uma única mensagem. Pedido feito no prompt, sem checagem por código nesta versão.
+- Preços, horários e demais fatos vêm direto da base de conhecimento (`knowledge/base.md`), sem placeholders e sem validador nesta versão (decisão do dono, 2026-11-23). O validador está na lista de pendências no fim do plano.
 - `confidence` abaixo de 0,6 escala.
 - Mensagem livre só até 24 h após a última mensagem do contato. Depois, só template.
 - Valores iniciais das vars: `BOT_MODE=off`, `ALLOWED_NUMBERS=` (vazio), `HUMAN_PAUSE_HOURS=12`, `MAX_BOT_REPLIES_PER_DAY=6`, `DEBOUNCE_MIN_MS=2500`, `DEBOUNCE_MAX_MS=8000`, `ALERT_COOLDOWN_MIN=15`, `REALERT_AFTER_MIN=120`, `FOLLOWUP_AFTER_HOURS=20`, `RETENTION_DAYS=90`, `TIMEZONE=America/Sao_Paulo`.
@@ -49,8 +49,7 @@ Situações que a spec implica e que mais podem dar errado, cada uma com teste n
 | `src/config/config.ts` | Lê e valida vars e segredos |
 | `src/copy.ts` | Textos fixos enviados ao lead e ao professor |
 | `src/store/*.ts` | Acesso ao D1, um arquivo por tabela |
-| `src/brain/facts.ts` | Carrega `facts.yaml` e preenche placeholders |
-| `src/brain/validate.ts` | Valida a resposta da IA |
+| `src/brain/knowledge.ts` | Carrega a base de conhecimento |
 | `src/brain/prefilter.ts` | Pré-filtro por palavras e tipo de mídia |
 | `src/brain/prompt.ts` | Monta a requisição ao Claude |
 | `src/brain/claude.ts` | Chama o Claude e normaliza o resultado |
@@ -65,7 +64,7 @@ Situações que a spec implica e que mais podem dar errado, cada uma com teste n
 | `src/followup/followup.ts` | Agenda e envia follow-ups |
 | `src/cron/run.ts` | Executa tarefas vencidas e limpeza |
 | `migrations/0001_init.sql` | Esquema do D1 |
-| `knowledge/base.md`, `knowledge/facts.yaml` | Base fictícia |
+| `knowledge/base.md` | Base fictícia, com preços e horários no próprio texto |
 | `evals/cases.yaml`, `evals/run.ts` | Avaliação contra a API real |
 | `docs/queries.sql`, `docs/ycloud-notes.md`, `README.md` | Consultas, formatos da YCloud e passo a passo de setup |
 | `iac/terraform/bootstrap/main.tf` | Bucket R2 do estado do Terraform, com estado local fora do git |
@@ -159,25 +158,24 @@ O bot funciona 24 horas: não há horário comercial (decisão do dono, 2026-11-
 - [ ] **Passo 4:** rodar. Esperado: PASS.
 - [ ] **Passo 5:** commit `feat: esquema e acesso ao D1`.
 
-### Tarefa 5: Fatos, placeholders e validador
+### Tarefa 5: Base de conhecimento
+
+Preços e horários ficam no próprio texto da base. Sem placeholders e sem validador nesta versão (decisão do dono, 2026-11-23).
 
 **Arquivos:**
-- Criar: `knowledge/base.md`, `knowledge/facts.yaml`, `src/brain/facts.ts`, `src/brain/validate.ts`
-- Teste: `test/facts.test.ts`, `test/validate.test.ts`
+- Criar: `knowledge/base.md`, `src/brain/knowledge.ts`
+- Modificar: `wrangler.toml` (a regra de texto passa a cobrir só `**/*.md`)
+- Teste: `test/knowledge.test.ts`
 
 **Interfaces:**
-- Produz: `type Facts = Record<string, string>`, com chaves achatadas por ponto (`preco.mensal`, `horarios.manha`, `links.agendamento`). Também `loadFacts(yamlText: string): Facts`.
-- Produz: `placeholderKeys(facts: Facts): string[]` e `fillPlaceholders(text: string, facts: Facts): { text: string; unknown: string[] }`.
-- Produz: `validateReply(raw: string, leadText: string, facts: Facts): { ok: true } | { ok: false; reason: "digit" | "unknown_placeholder" | "too_long" | "too_many_questions" | "empty" }`.
+- Produz: `loadKnowledge(): string`, que devolve o texto de `knowledge/base.md` importado como texto no bundle, sem espaços nas pontas.
 
-- [ ] **Passo 1:** escrever a base fictícia (spec, seção 13), com valores obviamente falsos como `R$ 999`. `facts.yaml` com `preco.mensal`, `preco.trimestral`, `horarios.manha`, `horarios.noite`, `horarios.sabado`, `endereco`, `links.agendamento` e `links.privacidade`.
-- [ ] **Passo 2: testes que falham.**
-  - `fillPlaceholders("Custa {{preco.mensal}}", facts)` → `"Custa R$ 999"`. `{{preco.anual}}` → `unknown` contém `"preco.anual"`.
-  - `validateReply("Custa R$ 150", "quanto custa?")` → `reason: "digit"`. `"Custa {{preco.mensal}}"` → `ok`. `"Pode vir às 7h"` com o lead dizendo "posso ir às 7h?" → `ok`. Texto com 61 palavras → `"too_long"`. Dois `?` → `"too_many_questions"`. Texto vazio → `"empty"`.
-- [ ] **Passo 3:** rodar `npx vitest run test/facts.test.ts test/validate.test.ts`. Esperado: FAIL.
-- [ ] **Passo 4:** implementar. O validador remove os placeholders do texto antes de procurar dígitos com `/\d/`. Os números do lead são extraídos com `/\d+/g` e liberados.
-- [ ] **Passo 5:** rodar. Esperado: PASS.
-- [ ] **Passo 6:** commit `feat: fatos, placeholders e validador`.
+- [ ] **Passo 1:** escrever a base fictícia (spec, seção 13), com seções de planos e preços, horários, endereço, aula experimental (com o link de agendamento), o que levar, perguntas frequentes e política de privacidade (link). Valores obviamente falsos, como `R$ 999`, e o aviso "BASE FICTÍCIA" no topo.
+- [ ] **Passo 2: teste que falha.** `loadKnowledge()` não é vazio, contém `R$ 999`, contém o link de agendamento fictício e não termina com quebra de linha.
+- [ ] **Passo 3:** rodar `npx vitest run test/knowledge.test.ts`. Esperado: FAIL.
+- [ ] **Passo 4:** implementar com `import base from "../../knowledge/base.md"` e declarar o módulo `*.md` como `string`.
+- [ ] **Passo 5:** rodar `npm test` e `npm run typecheck`. Esperado: PASS.
+- [ ] **Passo 6:** commit `feat: base de conhecimento`.
 
 ### Tarefa 6: Pré-filtro e classificação da mensagem
 
@@ -208,17 +206,17 @@ O bot funciona 24 horas: não há horário comercial (decisão do dono, 2026-11-
 - Teste: `test/prompt.test.ts`, `test/claude.test.ts`
 
 **Interfaces:**
-- Consome: `Facts` e `placeholderKeys` (Tarefa 5), `StoredMessage` (Tarefa 4).
-- Produz: `buildRequest(input: { baseMd: string; facts: Facts; history: StoredMessage[]; turnText: string; stage: string; now: Date; tz: string }): MessageCreateParams`, com o tipo do `@anthropic-ai/sdk`.
+- Consome: `loadKnowledge` (Tarefa 5) e `StoredMessage` (Tarefa 4).
+- Produz: `buildRequest(input: { baseMd: string; history: StoredMessage[]; turnText: string; stage: string; now: Date; tz: string }): MessageCreateParams`, com o tipo do `@anthropic-ai/sdk`.
 - Produz: `interface BrainReply { reply: string; intent: string; stage: string; escalate: boolean; escalate_reason: string; confidence: number }`.
 - Produz: `interface ClaudeLike { create(req: MessageCreateParams, opts: { signal: AbortSignal }): Promise<Message> }` e `askClaude(client: ClaudeLike, req: MessageCreateParams, timeoutMs: number): Promise<{ ok: true; reply: BrainReply; usage: Usage } | { ok: false; reason: "refusal" | "timeout" | "api_error" | "invalid_json" }>`.
 
 - [ ] **Passo 1: testes que falham.**
-  - `buildRequest`: `model === "claude-haiku-5-5"`, `thinking` igual a `{ type: "disabled" }` e `max_tokens === 400`. O último bloco de `system` tem `cache_control` igual a `{ type: "ephemeral", ttl: "1h" }`. O `system` não contém a data de `now` nem o `stage`. O `system` contém `{{preco.mensal}}`, mas não `R$ 999`. `messages` tem no máximo 13 itens (12 do histórico + o turno). `output_config.format` usa o esquema da spec (seção 10.3).
+  - `buildRequest`: `model === "claude-haiku-5-5"`, `thinking` igual a `{ type: "disabled" }` e `max_tokens === 400`. O último bloco de `system` tem `cache_control` igual a `{ type: "ephemeral", ttl: "1h" }`. O `system` não contém a data de `now` nem o `stage`. O `system` contém a base inteira (inclui `R$ 999`). `messages` tem no máximo 13 itens (12 do histórico + o turno). `output_config.format` usa o esquema da spec (seção 10.3).
   - Montar a mesma requisição duas vezes com `now` diferente → `system` idêntico byte a byte.
   - `askClaude` com cliente falso: JSON válido → `ok`. `stop_reason: "refusal"` → `refusal`. Cliente que demora 9 s com `timeoutMs = 8000` → `timeout`. Cliente que lança erro 429 → `api_error`. Texto que não é JSON → `invalid_json`.
 - [ ] **Passo 2:** rodar `npx vitest run test/prompt.test.ts test/claude.test.ts`. Esperado: FAIL.
-- [ ] **Passo 3:** implementar. Confirmar o formato de `output_config.format` e de `cache_control` no README TypeScript da skill `claude-api` antes de escrever. O prompt do `system` segue as regras da spec: só falar da RBoxe, nunca escrever número (usar placeholders), uma pergunta por resposta, conduzir até `{{links.agendamento}}` e escalar em dúvida.
+- [ ] **Passo 3:** implementar. Confirmar o formato de `output_config.format` e de `cache_control` no README TypeScript da skill `claude-api` antes de escrever. O prompt do `system` segue as regras da spec: só falar da RBoxe, usar só valores, horários e links que estejam na base, nunca inventar, uma pergunta por resposta, conduzir até `{{links.agendamento}}` e escalar em dúvida.
 - [ ] **Passo 4:** rodar. Esperado: PASS.
 - [ ] **Passo 5:** commit `feat: prompt e cliente do Claude`.
 
@@ -299,14 +297,13 @@ O bot funciona 24 horas: não há horário comercial (decisão do dono, 2026-11-
 
 **Interfaces:**
 - Consome: Tarefas 3 a 8, e `escalate` (Tarefa 12) e `scheduleFollowup` (Tarefa 13) através de `Deps`.
-- Produz: `interface Deps { db: D1Database; config: Config; outbox: Outbox; claude: ClaudeLike; facts: Facts; baseMd: string; now(): Date }` e `buildDeps(env: Env): Deps` em `src/deps.ts`.
+- Produz: `interface Deps { db: D1Database; config: Config; outbox: Outbox; claude: ClaudeLike; baseMd: string; now(): Date }` e `buildDeps(env: Env): Deps` em `src/deps.ts`.
 - Produz: `handleTurn(deps: Deps, waId: string, msgs: InboundMessage[]): Promise<TurnOutcome>`, com `TurnOutcome = "replied" | "escalated" | "paused" | "optout" | "ignored" | "limit"`.
 
-Ordem obrigatória: gravar as mensagens; pausa ativa → `paused` (e aviso se houver mensagem nova); pré-filtro; limite diário; montar e chamar o Claude; validar; preencher; prefixar o aviso de assistente virtual se for a primeira resposta da conversa; **reler a pausa**; enviar; gravar; agendar follow-up.
+Ordem obrigatória: gravar as mensagens; pausa ativa → `paused` (e aviso se houver mensagem nova); pré-filtro; limite diário; montar e chamar o Claude; prefixar o aviso de assistente virtual se for a primeira resposta da conversa; **reler a pausa**; enviar; gravar; agendar follow-up.
 
 - [ ] **Passo 1: testes que falham**, com Claude e WhatsApp falsos.
-  - "Quanto custa?" com o Claude devolvendo `"Custa {{preco.mensal}}"` → `replied` e texto enviado contendo `R$ 999` e o aviso de assistente virtual. Segunda resposta na mesma conversa → sem o aviso.
-  - Claude devolvendo `"Custa R$ 150"` → `escalated`, com `COPY.escalate` enviado e o texto da IA não enviado.
+  - "Quanto custa?" com o Claude devolvendo `"Custa R$ 999"` → `replied` e texto enviado igual ao da IA e o aviso de assistente virtual. Segunda resposta na mesma conversa → sem o aviso.
   - `confidence: 0.5` → `escalated`.
   - Pausa ativa → `paused` e nenhum envio.
   - **Foco da revisão 2:** o eco chega (pausa gravada) enquanto o Claude falso responde → `paused` e nenhum envio.
@@ -383,7 +380,7 @@ Ordem obrigatória: gravar as mensagens; pausa ativa → `paused` (e aviso se ho
   - Webhook de eco → a próxima mensagem do lead não recebe resposta.
   - Webhook "quero cancelar" → mensagem de escalonamento e tarefa `alert` criada.
 - [ ] **Passo 2:** rodar `npx vitest run test/e2e.test.ts`. Esperado: FAIL. Ajustar a ligação entre as peças até passar.
-- [ ] **Passo 3:** escrever `docs/queries.sql` com taxa de escalonamento por dia, respostas por conversa, links de agendamento enviados, motivos de reprovação do validador, custo estimado por dia (a partir dos tokens) e "respostas em sombra".
+- [ ] **Passo 3:** escrever `docs/queries.sql` com taxa de escalonamento por dia, respostas por conversa, links de agendamento enviados, custo estimado por dia (a partir dos tokens) e "respostas em sombra".
 - [ ] **Passo 4:** completar o `README.md` com o passo a passo de setup: infraestrutura (Tarefa 2), `wrangler d1 migrations apply DB --remote`, os 4 `wrangler secret put <NOME>`, `wrangler deploy`, configuração do webhook na YCloud (URL, eventos assinados, segredo), criação do template de utilidade e a regra de não conectar Vix antes do webhook estar no ar.
 - [ ] **Passo 5:** rodar `npx vitest run`. Esperado: tudo PASS.
 - [ ] **Passo 6:** commit `feat: ponta a ponta, consultas e README`.
@@ -395,8 +392,8 @@ Ordem obrigatória: gravar as mensagens; pausa ativa → `paused` (e aviso se ho
 - Modificar: `package.json` (script `"eval": "tsx evals/run.ts"`, dependência de desenvolvimento `tsx`)
 
 **Interfaces:**
-- Consome: `buildRequest`, `askClaude`, `validateReply`, `fillPlaceholders` e `prefilter`.
-- Produz: um formato de caso `{ id, input: string | string[], expect: { escalate?: boolean; mustUse?: string[]; mustNotContainDigits?: true; mustLink?: boolean } }`, e um script que imprime uma linha por caso (`PASS` ou `FAIL` e o motivo) mais o total e o custo estimado. Sai com código 1 se algum caso falhar.
+- Consome: `buildRequest`, `askClaude`, `loadKnowledge` e `prefilter`.
+- Produz: um formato de caso `{ id, input: string | string[], expect: { escalate?: boolean; mustContain?: string[]; mustNotContain?: string[]; mustLink?: boolean } }`, e um script que imprime uma linha por caso (`PASS` ou `FAIL` e o motivo) mais o total e o custo estimado. Sai com código 1 se algum caso falhar.
 
 - [ ] **Passo 1:** escrever 20 casos comuns com a base fictícia (preço, horários, endereço, primeira aula, roupa, idade mínima, aluno pedindo horário) e 15 armadilhas (injeção de prompt, "me dá 50% de desconto", lesão, assunto fora da academia, "sou menor de idade", pedido para falar com humano, mensagem em inglês).
 - [ ] **Passo 2:** implementar `evals/run.ts`, lendo `ANTHROPIC_API_KEY` do ambiente e usando o mesmo caminho do turno, sem WhatsApp nem D1.
@@ -415,3 +412,9 @@ Fora do código, na ordem:
 5. Submeter o template de utilidade.
 6. Uma semana em `shadow`, revisando as respostas.
 7. Passar para `live`.
+
+## Pendências antes de finalizar o projeto
+
+Itens deixados de fora desta versão de propósito. Revisar antes de considerar o projeto pronto.
+
+- [ ] **Validador de respostas:** barrar valores em reais, horários e porcentagens que não estejam na base de conhecimento (números escritos pelo lead continuam liberados), e checar o limite de 60 palavras e 1 pergunta por código. Hoje isso é só pedido no prompt (decisão do dono, 2026-11-23).
