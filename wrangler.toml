@@ -1,0 +1,46 @@
+name = "bot-atendimento"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Base de conhecimento (.md) e fatos (.yaml) entram no bundle como texto.
+[[rules]]
+type = "Text"
+globs = ["**/*.md", "**/*.yaml"]
+fallthrough = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bot-atendimento"
+database_id = "b3db1a78-1c56-4568-af62-caed7a9342ab" # criado pelo Terraform (iac/terraform/application)
+migrations_dir = "migrations"
+
+[[durable_objects.bindings]]
+name = "CONTACT_SESSION"
+class_name = "ContactSession"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ContactSession"]
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[observability]
+enabled = true
+
+[vars]
+BOT_MODE = "off"
+ALLOWED_NUMBERS = "+5527998833460"
+BUSINESS_PHONE = ""
+BUSINESS_HOURS = "seg-sex 06:00-22:00; sab 08:00-12:00"
+TIMEZONE = "America/Sao_Paulo"
+HUMAN_PAUSE_HOURS = "12"
+MAX_BOT_REPLIES_PER_DAY = "6"
+DEBOUNCE_MIN_MS = "2500"
+DEBOUNCE_MAX_MS = "8000"
+ALERT_COOLDOWN_MIN = "15"
+REALERT_AFTER_MIN = "120"
+FOLLOWUP_AFTER_HOURS = "20"
+TEMPLATE_ALERT_NAME = "aviso_professor"
+RETENTION_DAYS = "90"

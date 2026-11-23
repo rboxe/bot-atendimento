@@ -1,0 +1,26 @@
+{
+  "name": "bot-atendimento",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "vitest run",
+    "types": "wrangler types src/worker-configuration.d.ts",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc -p test --noEmit"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rboxe/bot-atendimento.git"
+  },
+  "type": "module",
+  "private": true,
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.9.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1",
+    "wrangler": "^4.166.0"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.13.0",
+    "yaml": "^2.9.1"
+  }
+}

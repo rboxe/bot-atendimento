@@ -1,0 +1,5 @@
+# Copie para .dev.vars (fora do git) para rodar local. Em produção: wrangler secret put <NOME>
+ANTHROPIC_API_KEY=
+YCLOUD_API_KEY=
+YCLOUD_WEBHOOK_SECRET=
+PROFESSOR_NUMBERS=
