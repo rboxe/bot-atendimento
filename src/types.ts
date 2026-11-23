@@ -47,3 +47,13 @@ export interface Task extends NewTask {
   id: number;
   status: TaskStatus;
 }
+
+export type InboundType = "text" | "audio" | "image" | "video" | "document" | "sticker" | "reaction" | "other";
+
+export interface InboundMessage {
+  waId: string;
+  wamid: string;
+  type: InboundType;
+  text?: string;
+  at: Date;
+}
