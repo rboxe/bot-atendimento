@@ -45,3 +45,7 @@ export async function dueTasks(db: D1Database, at: Date, limit: number): Promise
 export async function finishTask(db: D1Database, id: number, status: Exclude<TaskStatus, "pending">): Promise<void> {
   await db.prepare("UPDATE tasks SET status = ? WHERE id = ?").bind(status, id).run();
 }
+
+export async function rescheduleTask(db: D1Database, id: number, dueAt: Date): Promise<void> {
+  await db.prepare("UPDATE tasks SET due_at = ? WHERE id = ?").bind(dueAt.getTime(), id).run();
+}

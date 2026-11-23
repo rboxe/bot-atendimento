@@ -52,6 +52,10 @@ export async function bumpBotReplies(db: D1Database, conversationId: number, loc
   return row.bot_replies_today;
 }
 
+export async function setStage(db: D1Database, conversationId: number, stage: Stage): Promise<void> {
+  await db.prepare("UPDATE conversations SET stage = ? WHERE id = ?").bind(stage, conversationId).run();
+}
+
 function toConversation(row: ConversationRow): Conversation {
   return {
     id: row.id,
