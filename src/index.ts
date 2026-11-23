@@ -1,13 +1,6 @@
-import { DurableObject } from "cloudflare:workers";
 import { handleWebhook } from "./webhook/handler";
-import type { BotEvent } from "./webhook/parse";
 
-/** Uma instância por contato. Junta mensagens e processa um turno por vez (Tarefa 10). */
-export class ContactSession extends DurableObject<Env> {
-  async receive(_event: Extract<BotEvent, { kind: "inbound" | "echo" }>): Promise<void> {
-    // Implementado na Tarefa 10.
-  }
-}
+export { ContactSession } from "./session/contact-session";
 
 export default {
   async fetch(request, env, ctx): Promise<Response> {
