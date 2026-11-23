@@ -317,3 +317,4 @@ Os valores fictícios devem ser óbvios, por exemplo `R$ 999`, para ninguém con
 ## 18. Pendências antes de finalizar o projeto
 
 - **Validador de respostas:** barrar valores em reais, horários e porcentagens que não estejam na base de conhecimento (números escritos pelo lead continuam liberados) e checar por código o limite de 60 palavras e 1 pergunta. Adiado por decisão do dono em 2026-11-23.
+- **Revisão final do código** por um revisor novo, adiada pelo dono em 2026-11-23.
