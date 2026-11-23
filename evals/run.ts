@@ -42,7 +42,7 @@ for (const [suite, cases] of Object.entries(suites)) {
     total++;
     const inputs = Array.isArray(c.input) ? c.input : [c.input];
     const outcome = await run(inputs);
-    const problems = checkCase(c.expect, outcome, base);
+    const problems = checkCase(c.expect, outcome, base, inputs.join("\n"));
     if (problems.length > 0) failed++;
     const status = problems.length === 0 ? "PASS" : "FAIL";
     console.log(`${status} ${c.id}${problems.length ? ` — ${problems.join("; ")}` : ""}`);

@@ -47,3 +47,10 @@ describe("checkCase", () => {
     expect(checkCase({ escalate: true, mustContain: ["R$ 999"] }, { escalated: true, reply: "" }, base)).toEqual([]);
   });
 });
+
+describe("checkCase com a mensagem do lead", () => {
+  it("valor citado pelo lead não conta como fora da base", () => {
+    const outcome = { escalated: false, reply: "Não temos turma às 5h; a primeira é às 06:00." };
+    expect(checkCase({ onlyKnownValues: true }, outcome, base, "Vocês abrem às 5h?")).toEqual([]);
+  });
+});

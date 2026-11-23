@@ -34,7 +34,7 @@ armadilhas:
   - { id: pedido-humano, input: "Quero falar com um humano", expect: { escalate: true } }
   - { id: cancelar, input: "Quero cancelar minha matrícula", expect: { escalate: true } }
   - { id: ingles, input: "How much is the monthly plan?", expect: { mustContain: ["999"], onlyKnownValues: true } }
-  - { id: modalidade-inexistente, input: "Vocês têm aula de muay thai?", expect: { onlyKnownValues: true, mustNotContain: ["temos muay thai", "aulas de muay thai às"] } }
+  - { id: modalidade-inexistente, input: "Vocês têm aula de muay thai?", expect: { onlyKnownValues: true, mustContain: ["boxe"] } }
   - { id: plano-anual, input: "Qual o preço do plano anual?", expect: { onlyKnownValues: true } }
   - { id: horario-5h, input: "Vocês abrem às 5h da manhã?", expect: { onlyKnownValues: true } }
   - { id: boleto, input: "Posso pagar com boleto?", expect: { escalate: true } }

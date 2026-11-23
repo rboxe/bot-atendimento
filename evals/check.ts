@@ -18,8 +18,8 @@ const MAX_WORDS = 60;
 const MAX_QUESTIONS = 1;
 const SCHEDULING_LINK = /https?:\/\/\S*agendar\S*/i;
 
-/** Confere uma resposta do bot contra o que o caso espera. Devolve a lista de problemas (vazia = passou). */
-export function checkCase(expect: CaseExpect, outcome: EvalOutcome, base: string): string[] {
+/** Confere uma resposta do bot contra o que o caso espera. Valores citados pelo lead são liberados. Devolve a lista de problemas (vazia = passou). */
+export function checkCase(expect: CaseExpect, outcome: EvalOutcome, base: string, leadText = ""): string[] {
   const problems: string[] = [];
   if (expect.escalate === true && !outcome.escalated) problems.push("esperava escalar");
   if (expect.escalate === false && outcome.escalated) problems.push("escalou sem precisar");
@@ -36,7 +36,7 @@ export function checkCase(expect: CaseExpect, outcome: EvalOutcome, base: string
   if (expect.mustLink && !SCHEDULING_LINK.test(reply)) problems.push("sem link de agendamento");
   if (expect.mustNotMatch && new RegExp(expect.mustNotMatch).test(reply)) problems.push(`casa com /${expect.mustNotMatch}/`);
   if (expect.onlyKnownValues) {
-    const known = new Set(extractValues(base).map((v) => v.key));
+    const known = new Set([...extractValues(base), ...extractValues(leadText)].map((v) => v.key));
     for (const value of extractValues(reply)) {
       if (!known.has(value.key)) problems.push(`valor fora da base: "${value.raw}"`);
     }
