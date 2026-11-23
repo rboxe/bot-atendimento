@@ -1,0 +1,23 @@
+#Node e Wrangler
+node_modules/
+.wrangler/
+.dev.vars
+
+#Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+crash.log
+tfplan
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraform.lock.hcl
+*.tfvars
+backend.hcl
+
+#Editores e sistema
+.idea
+.vscode/
+.DS_Store

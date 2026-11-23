@@ -1,0 +1,321 @@
+# Spec técnica: bot de WhatsApp da RBoxe (Vix)
+
+Data: 2026-11-17
+Arquitetura e custos: https://claude.ai/artifact/4gyKwGkrCHvFt8ec3ntQHJ
+
+Itens marcados como **(decisão do Claude)** não foram discutidos com o dono e podem ser revistos. O resto foi decidido na conversa de brainstorm.
+
+## 1. Intenção
+
+A RBoxe recebe cerca de 30 conversas por dia no WhatsApp Business de Vix, entre leads e alunos. Hoje elas dependem de um professor livre para responder, e algumas esperam até 2 dias. As perguntas se repetem: preço, horários, localização e como agendar a aula experimental.
+
+O bot deve responder na hora, com informações corretas e no mesmo padrão, conduzindo o lead até o link de agendamento. O que fugir do padrão vai para um professor, que responde pelo próprio app do WhatsApp Business no mesmo número.
+
+## 2. Objetivos
+
+- Responder leads e alunos em tempo real, em cerca de 4 a 10 segundos.
+- Usar só informações da base de conhecimento. Preços e horários nunca são inventados.
+- Conduzir o lead até o link de agendamento da aula experimental.
+- Passar para um professor o que fugir do padrão, avisando no WhatsApp pessoal dele.
+- Parar de responder quando um professor assume a conversa pelo app.
+- Fazer follow-up com quem parou de responder, dentro das regras da Meta.
+- Custar no máximo R$ 250/mês em Vix, com teto de R$ 500/mês para os 2 CTs.
+
+## 3. Fora do escopo
+
+- Integração com o NextFit. O bot só envia o link de agendamento.
+- O número de Vila Velha (VV). O código deve permitir adicioná-lo depois só com configuração (seção 12), mas a implementação é só para Vix.
+- Painel ou caixa de entrada própria. O app do WhatsApp Business é a fila.
+- Transcrição de áudio. Não há conta OpenAI.
+- Cobrança de mensalidade, cancelamento e qualquer tema de saúde ou lesão. Esses vão para o professor.
+
+## 4. Falhas mesmo que funcione
+
+- O bot inventar ou errar preço, horário ou promessa.
+- O bot responder por cima de um professor que já está atendendo.
+- Bloqueio ou restrição do número por violar política da Meta.
+- Custo passar da meta por loop, excesso de mensagens ou abuso.
+- Soar como URA ou mandar várias mensagens seguidas.
+
+## 5. Restrições
+
+- **Canal oficial:** WhatsApp Cloud API via YCloud (plano Free), com o número em coexistência. Nada de API não oficial.
+- **Infraestrutura:** Cloudflare Workers Paid (US$ 5/mês), com Worker, Durable Objects, D1 e Cron Triggers.
+- **IA:** Claude Haiku 5.5 (`claude-haiku-5-5`) pela API da Anthropic, chamado com o SDK oficial `@anthropic-ai/sdk`.
+- **Política da Meta:** o bot fala só sobre a RBoxe. Mensagem livre só nas 24 horas após a última mensagem do contato. Depois disso, só template. Caminho claro para um humano.
+- **Política da Anthropic:** o bot avisa que é assistente virtual no início de cada sessão.
+- **LGPD:** enviar à IA só o texto da conversa, sem o telefone. Não pedir nem guardar dados de saúde ou número de cartão.
+- **Um único repositório git:** `git@github.com:rboxe/bot-atendimento.git`.
+- **Linguagem:** TypeScript.
+- **Infraestrutura como código:** o Terraform (provider `cloudflare/cloudflare` 5.x) cria só a infraestrutura: os bancos D1 de `dev` e `prod`. Código, configuração do Worker, Durable Objects, Cron, variáveis, migrações SQL e segredos ficam com a CLI da Cloudflare (`wrangler`). Os segredos nunca entram no Terraform, porque ficariam em texto puro no estado.
+- **Ambiente local em Docker:** todo o desenvolvimento e os testes rodam via `docker compose`, sem instalar Node, Wrangler ou Terraform na máquina.
+
+## 6. Visão geral
+
+```text
+Lead ⇄ WhatsApp (número de Vix, coexistência) ⇄ YCloud
+                                                  │ webhook (assinado)
+                                                  ▼
+                                    Worker (fetch handler)
+                                      │ valida assinatura, grava evento
+                                      ▼
+                         Durable Object por contato (ContactSession)
+                           │ junta mensagens (alarm), serializa
+                           ├──► D1 (estado, histórico, fila de tarefas)
+                           ├──► Anthropic (Haiku 5.5, saída JSON)
+                           └──► YCloud (envia resposta ou aviso)
+
+Cron (a cada 5 min) ──► follow-ups, reavisos, limpeza
+Professor responde no app ──► eco (whatsapp.smb.message.echoes) ──► pausa o bot
+```
+
+## 7. Estrutura do repositório **(decisão do Claude)**
+
+```text
+bot-atendimento/
+  src/
+    index.ts             # fetch + scheduled handlers do Worker
+    webhook/             # verificação de assinatura e roteamento de eventos
+    session/             # Durable Object ContactSession
+    brain/               # prompt, chamada ao Claude, schema, validador
+    whatsapp/            # cliente YCloud (envio, templates, digitando)
+    handoff/             # pausa, avisos ao professor
+    followup/            # agendamento e envio de follow-ups
+    store/               # acesso ao D1
+    config.ts            # leitura e validação de vars e secrets
+  knowledge/
+    base.md              # texto da academia (fictício até a base real chegar)
+    facts.yaml           # preços, horários, endereço, links
+  migrations/            # SQL do D1
+  evals/
+    cases.yaml           # perguntas reais com asserções
+    run.ts               # roda os casos contra a API de verdade
+  test/                  # testes unitários e de integração (Vitest)
+  iac/terraform/
+    bootstrap/           # cria o bucket R2 do estado do Terraform (estado local)
+    application/         # banco D1 por workspace (dev e prod), estado no R2
+  docs/
+  Dockerfile             # Node LTS + Wrangler, para desenvolvimento e testes
+  docker-compose.yml     # serviços dev (wrangler dev), test e terraform
+  wrangler.toml          # ambientes [env.dev] e [env.prod]
+  .dev.vars.example
+```
+
+TypeScript com `strict`. Testes com Vitest e `@cloudflare/vitest-pool-workers` **(decisão do Claude)**.
+
+## 8. Configuração
+
+Tudo que muda por ambiente ou por CT fica fora do código.
+
+### Secrets (`wrangler secret put`; local em `.dev.vars`, fora do git)
+
+| Nome | Conteúdo |
+|---|---|
+| `ANTHROPIC_API_KEY` | Chave da API da Anthropic |
+| `YCLOUD_API_KEY` | Chave da API da YCloud |
+| `YCLOUD_WEBHOOK_SECRET` | Segredo para validar `YCloud-Signature` |
+| `PROFESSOR_NUMBERS` | Números dos professores, separados por vírgula, em formato E.164 |
+
+### Vars (`wrangler.toml`, `[vars]`)
+
+| Nome | Valor inicial | Função |
+|---|---|---|
+| `BOT_MODE` | `shadow` | `off`, `shadow` ou `live` (seção 11) |
+| `BUSINESS_PHONE` | número de Vix | Remetente das mensagens |
+| `BUSINESS_HOURS` | `seg-sex 06:00-22:00; sab 08:00-12:00` (fictício) | Reavisos e mensagem de "fora do horário" |
+| `TIMEZONE` | `America/Sao_Paulo` | |
+| `HUMAN_PAUSE_HOURS` | `12` | Pausa renovada a cada eco |
+| `MAX_BOT_REPLIES_PER_DAY` | `6` | Limite por contato antes de escalar |
+| `DEBOUNCE_MIN_MS` / `DEBOUNCE_MAX_MS` | `2500` / `8000` | Espera para juntar mensagens |
+| `ALERT_COOLDOWN_MIN` | `15` | Intervalo mínimo entre avisos ao mesmo professor |
+| `REALERT_AFTER_MIN` | `120` | Reaviso, contado só em horário comercial |
+| `FOLLOWUP_AFTER_HOURS` | `20` | Follow-up dentro da janela |
+| `TEMPLATE_ALERT_NAME` | nome do template de utilidade | |
+| `RETENTION_DAYS` | `90` | Limpeza de mensagens |
+
+## 8.1 Ambientes e deploy
+
+| Ambiente | Onde roda | Uso |
+|---|---|---|
+| Local | `docker compose up dev` (`wrangler dev`, D1 e Durable Objects simulados em SQLite) | Desenvolvimento e testes, com YCloud e Anthropic simuladas |
+| `dev` | Worker `bot-atendimento-dev` na Cloudflare, banco `bot-atendimento-dev` | Testes com WhatsApp de verdade, usando o WhatsApp pessoal do dono como lead |
+| `prod` | Worker `bot-atendimento`, banco `bot-atendimento` | Número de Vix |
+
+- **Infra:** `terraform apply` em `iac/terraform/application`, rodando no container `terraform`. O estado fica num bucket R2 criado uma vez por `iac/terraform/bootstrap` **(decisão do Claude)**.
+- **Deploy:** `wrangler deploy --env dev` ou `--env prod`, que também aplica a migração do Durable Object e o Cron.
+- **Tabelas:** `wrangler d1 migrations apply DB --env <ambiente> --remote`.
+- **Segredos:** `wrangler secret put <NOME> --env <ambiente>`.
+- **Webhook real em `dev`:** a URL pública do Worker `dev` é cadastrada na YCloud enquanto o número de Vix não estiver conectado. Testar webhook real na máquina local fica fora da v1 **(decisão do Claude)**.
+
+## 9. Dados (D1)
+
+**(decisão do Claude)** Esquema inicial. O builder pode ajustar nomes e índices.
+
+- `contacts`: `wa_id` (PK), `bsuid`, `first_seen_at`, `last_inbound_at`, `opted_out` (bool), `is_minor_suspected` (bool).
+- `conversations`: `id`, `wa_id`, `started_at`, `last_activity_at`, `stage` (`novo`, `interessado`, `link_enviado`, `aluno`, `humano`), `ai_disclosed` (bool), `bot_replies_today`, `replies_day` (data local).
+- `messages`: `id`, `conversation_id`, `direction` (`in`, `bot`, `human`), `type`, `text`, `wamid`, `created_at`, `meta` (JSON: intenção, confiança, motivo de escalonamento, tokens, custo).
+- `handoffs`: `id`, `conversation_id`, `reason`, `created_at`, `paused_until`, `first_alert_at`, `last_alert_at`, `resolved_at`.
+- `tasks`: `id`, `kind` (`followup`, `realert`), `wa_id`, `due_at`, `status`, `payload` (JSON). Lida pelo Cron.
+- `events_raw`: `id`, `type`, `received_at`, `payload`. Guarda todo webhook por 7 dias, para depuração.
+- `history_import`: mensagens do histórico enviado uma vez após a conexão (seção 10.9), só para medir volume.
+
+## 10. Comportamento
+
+### 10.1 Recebimento
+
+1. O Worker valida `YCloud-Signature` (HMAC-SHA256 do corpo) e devolve 401 se falhar.
+2. Grava em `events_raw` e devolve 200 rápido. O processamento segue com `ctx.waitUntil`.
+3. Deduplica pelo `wamid`, porque a YCloud reenvia em caso de falha.
+4. Encaminha para o Durable Object do contato (`idFromName(wa_id)`).
+
+Eventos tratados:
+
+| Evento YCloud | Ação |
+|---|---|
+| Mensagem recebida (`whatsapp.inbound_message.received`, confirmar nome) | Fluxo 10.2 |
+| `whatsapp.smb.message.echoes` | Fluxo 10.6 (professor respondeu) |
+| Status de mensagem enviada (`whatsapp.message.updated`, confirmar) | Atualiza `messages`. Opcional na v1 |
+| `whatsapp.smb.history` | Fluxo 10.9 |
+
+Os nomes marcados "confirmar" devem ser conferidos na [referência de webhooks da YCloud](https://docs.ycloud.com/en/api-reference/webhook-reference/overview.md).
+
+### 10.2 Junção de mensagens e pré-filtro
+
+1. O Durable Object acrescenta a mensagem a um buffer e reinicia um alarm. Espera 2,5 s se a mensagem parece completa (termina em `?`, `.` ou tem mais de 8 palavras) e até 8 s se parece fragmento **(decisão do Claude: heurística inicial)**.
+2. Enquanto espera, envia o indicador de "digitando", se a YCloud oferecer.
+3. Quando o alarm dispara, junta o buffer num único turno.
+4. Se a conversa está pausada para humano (10.6), não responde. Se houve mensagem nova do lead durante a pausa, agenda aviso ao professor (10.7).
+5. Se o contato fez opt-out e pede para voltar, trata normalmente. Se fez opt-out, nunca recebe follow-up.
+6. **Pré-filtro por código, antes da IA.** Se o texto tiver qualquer destes temas, escala direto: cancelar, reembolso, cobrança, boleto, lesão, dor, machucado, gestante, Procon, advogado, "falar com humano", "atendente", "professor". Pedidos de parar (`parar`, `sair`, `não quero mais`) marcam opt-out e recebem uma confirmação fixa.
+7. Áudio, imagem, documento e vídeo: resposta fixa ("Recebi, um professor vai ver e te responde") e escalonamento. Figurinha e reação: ignorar.
+8. Se o contato atingiu `MAX_BOT_REPLIES_PER_DAY`, escala.
+
+### 10.3 Chamada à IA
+
+- Modelo `claude-haiku-5-5`, thinking desligado (`thinking: {type: "disabled"}`, aceito no Haiku 5.5 com esforço até `high`) e `max_tokens` em torno de 400.
+- **Prompt em camadas, nesta ordem, para o cache funcionar:**
+  1. `system`: regras de comportamento, depois `knowledge/base.md` e a lista de placeholders disponíveis gerada de `facts.yaml`, sem os valores. Breakpoint de cache com `ttl: "1h"` no fim desse bloco.
+  2. `messages`: últimas 12 mensagens da conversa e o turno novo. Data, hora e etapa do lead entram aqui, nunca no `system`.
+- **Saída em JSON**, com `output_config.format` e este esquema:
+
+```json
+{
+  "reply": "texto com placeholders como {{preco.mensal}}",
+  "intent": "preco | horario | localizacao | agendamento | aluno | outro",
+  "stage": "novo | interessado | link_enviado | aluno",
+  "escalate": false,
+  "escalate_reason": "",
+  "confidence": 0.0
+}
+```
+
+- Tratamento de resposta:
+  - `stop_reason: "refusal"` escala. O Haiku 5.5 não tem fallback no servidor.
+  - Erro, timeout de 8 s ou JSON inválido escalam com mensagem fixa.
+  - `confidence` abaixo de 0,6 escala **(decisão do Claude)**.
+- Registrar tokens de entrada, saída e cache em `messages.meta` para acompanhar o custo.
+
+### 10.4 Validação e envio
+
+1. Substituir cada `{{chave}}` pelo valor de `facts.yaml`. Placeholder desconhecido reprova a resposta.
+2. **Validador:** reprova se o texto final tiver valor em reais, horário, porcentagem ou data que não veio de um placeholder. Na prática, faz o check no texto antes da substituição: qualquer dígito fora de placeholder reprova. Exceção: números citados pelo próprio lead no turno.
+3. Reprovou: escala com resposta fixa, sem enviar o texto da IA.
+4. Limite de 60 palavras e no máximo 1 pergunta por resposta. Acima disso, reprova.
+5. Primeira resposta da sessão (sem mensagem nos últimos 2 dias): prefixar o aviso fixo "Oi! Sou a assistente virtual da RBoxe..." com o link da política de privacidade **(decisão do Claude: texto e duração da sessão)**.
+6. Enviar como uma única mensagem de texto pela YCloud.
+7. Gravar a resposta, a etapa e incrementar `bot_replies_today`.
+8. Se a etapa virou `link_enviado` ou o lead ficou sem responder, agendar follow-up (10.8).
+
+### 10.5 Escalonamento
+
+Gatilhos: pré-filtro, mídia, `escalate: true`, confiança baixa, validador reprovado, erro da IA, recusa, limite diário, e a mesma intenção repetida 2 vezes sem avanço de etapa.
+
+Ao escalar:
+
+1. Envia ao lead uma mensagem fixa: dentro do horário, "Vou chamar um professor, ele te responde em breve". Fora, "Um professor te responde a partir de {próximo horário}".
+2. Cria `handoff` com `paused_until = agora + HUMAN_PAUSE_HOURS` e coloca a conversa na etapa `humano`.
+3. Agenda aviso (10.7).
+
+### 10.6 Professor assumiu (eco)
+
+Cada `whatsapp.smb.message.echoes` para um contato:
+
+- grava a mensagem como `human`;
+- define ou renova `paused_until = agora + HUMAN_PAUSE_HOURS`;
+- marca o `handoff` aberto como resolvido e cancela reavisos pendentes.
+
+O bot volta a responder quando `paused_until` passa. Não há comando no chat para retomar, porque o lead veria.
+
+Respostas pelo WhatsApp para Windows não geram eco. Isso é uma regra para a equipe, não algo que o código resolve.
+
+### 10.7 Aviso ao professor
+
+- Template de utilidade `TEMPLATE_ALERT_NAME`, com texto objetivo e sem tom promocional. Exemplo: "Há {{1}} conversa(s) aguardando resposta no WhatsApp da RBoxe Vix." **(decisão do Claude: texto)**
+- Enviado do número de Vix para todos de `PROFESSOR_NUMBERS`.
+- No máximo 1 aviso por professor a cada `ALERT_COOLDOWN_MIN`. Avisos dentro do intervalo são agrupados no próximo envio.
+- Reaviso se o `handoff` seguir aberto após `REALERT_AFTER_MIN` minutos de horário comercial.
+- Fora do horário comercial: não envia. Agenda para a abertura.
+
+### 10.8 Follow-up
+
+- **v1:** um único follow-up dentro da janela de 24 horas, `FOLLOWUP_AFTER_HOURS` após a última mensagem do bot, se o lead não respondeu, não fez opt-out, não está com humano e não é aluno. O texto é fixo, sem IA.
+- Cancelado se o lead responder antes.
+- O segundo follow-up por template de marketing com opt-in fica **fora da v1**, atrás de uma flag desligada, até o texto do pedido de opt-in ser definido **(decisão do Claude)**.
+
+### 10.9 Histórico da conexão
+
+A Meta envia o histórico de até 6 meses uma única vez, nas 24 horas após conectar o número. O Worker precisa estar no ar e assinando `whatsapp.smb.history` antes da conexão. As mensagens vão para `history_import`, só para medir volume real: conversas por dia, mensagens por conversa e proporção de áudio. O bot não usa esse histórico.
+
+### 10.10 Cron (a cada 5 minutos)
+
+- Executa `tasks` vencidas: follow-ups e reavisos.
+- Uma vez por dia: apaga `messages` com mais de `RETENTION_DAYS` dias e `events_raw` com mais de 7 dias.
+
+## 11. Modos de operação
+
+| `BOT_MODE` | Comportamento |
+|---|---|
+| `off` | Grava eventos e ecos, não responde nem avisa |
+| `shadow` | Gera a resposta e grava com a marca `shadow`, mas não envia nada ao lead nem avisa professores. A revisão é feita pela consulta "respostas em sombra" de `docs/queries.sql` **(decisão do Claude: mandar resumo ao professor exigiria template fora da janela)** |
+| `live` | Comportamento completo |
+
+Começa em `shadow` por uma semana após conectar Vix.
+
+## 12. Vários CTs depois
+
+A configuração por número (telefone, horário, professores, base e fatos) deve ser lida a partir do número de destino do webhook, mesmo com um único CT na v1. Adicionar VV deve exigir só nova configuração e arquivos de base, sem mudar a lógica **(decisão do Claude: preparar a estrutura, não implementar)**.
+
+## 13. Base de conhecimento fictícia
+
+Até chegar a base real:
+
+- `knowledge/base.md` com modalidades, níveis, o que levar na aula experimental, estrutura do CT, perguntas frequentes e regras de conduta.
+- `knowledge/facts.yaml` com valores claramente fictícios: planos e preços, grade de horários, endereço, link de agendamento e link da política de privacidade.
+
+Os valores fictícios devem ser óbvios, por exemplo `R$ 999`, para ninguém confundir com os reais.
+
+## 14. Testes
+
+- **Unitários:** validador de placeholders e números, pré-filtro, heurística de junção, cálculo de horário comercial, regras de pausa e de follow-up, verificação de assinatura.
+- **Integração (Vitest no runtime de Workers):** webhook → Durable Object → D1, com a Anthropic e a YCloud simuladas. Inclui eco durante a pausa, mensagens em rajada, reenvio de webhook duplicado e opt-out.
+- **Evals (`evals/cases.yaml`):** de 60 a 100 perguntas, começando com cerca de 20 fictícias, mais 15 armadilhas: injeção de prompt, pedido de desconto inexistente, lesão, assunto fora da academia e menor de idade. Cada caso diz se deve escalar, que placeholders deve usar e se deve ter o link. Roda contra a API de verdade, manualmente, com custo de centavos.
+
+## 15. Observabilidade
+
+- Workers Logs com um log estruturado por turno: contato com hash, intenção, escalou ou não, motivo, latência e tokens.
+- Consultas SQL prontas em `docs/queries.sql`: taxa de escalonamento, respostas por conversa, links enviados, validador reprovado e custo estimado por dia.
+
+## 16. O que fica a cargo do builder
+
+- Nomes exatos de funções, arquivos e tabelas.
+- Estrutura interna dos módulos e como injetar dependências para testes.
+- Formato exato do prompt de sistema, desde que siga as regras da seção 10.
+- Escolha de biblioteca YAML que funcione no runtime de Workers.
+
+## 17. Pendências externas
+
+- Nomes exatos dos eventos e endpoints da YCloud (envio, template, digitando).
+- Se o plano Free da YCloud aceita a coexistência e entrega o eco. Testar antes de ligar o modo `live`.
+- Aprovação do template de utilidade do aviso.
+- Base de conhecimento real, link de agendamento, horário comercial e números dos professores.
+- Chave da Anthropic da academia, para trocar a pessoal antes de produção.
