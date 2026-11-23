@@ -1,6 +1,7 @@
 export interface Contact {
   waId: string;
   firstSeenAt: Date;
+  lastInboundAt: Date | null;
   optedOut: boolean;
   pausedUntil: Date | null;
 }

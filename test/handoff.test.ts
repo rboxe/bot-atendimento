@@ -1,53 +1,24 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { loadConfig } from "../src/config/config";
 import { COPY } from "../src/copy";
-import type { Deps } from "../src/deps";
 import { escalate, onEcho, runAlerts } from "../src/handoff/handoff";
 import { currentConversation } from "../src/store/conversations";
 import { activePause } from "../src/store/handoffs";
 import { upsertContact } from "../src/store/contacts";
 import { dueTasks, scheduleTask } from "../src/store/tasks";
-import type { SendResult } from "../src/whatsapp/outbox";
+import { clearDb, makeDeps } from "./helpers/deps";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const t0 = new Date("2026-11-23T15:00:00Z");
 const at = (ms: number) => new Date(t0.getTime() + ms);
 
-interface Sent {
-  kind: "text" | "template";
-  to: string;
-  body: string;
-  params?: string[];
-}
-
-function makeDeps(nowRef: { now: Date }) {
-  const sent: Sent[] = [];
-  const result = async (): Promise<SendResult> => ({ wamid: `wamid.out${sent.length}`, sent: true });
-  const deps: Deps = {
-    db: env.DB,
-    config: loadConfig({ ...env, PROFESSOR_NUMBERS: "+5527933330001,+5527933330002", ALLOWED_NUMBERS: "" } as unknown as Env),
-    outbox: {
-      sendText: async (to, body) => (sent.push({ kind: "text", to, body }), result()),
-      sendTemplate: async (to, body, params) => (sent.push({ kind: "template", to, body, params }), result()),
-      typing: async () => {},
-    },
-    claude: { create: async () => { throw new Error("não usado"); } },
-    baseMd: "",
-    now: () => nowRef.now,
-  };
-  return { deps, sent };
-}
-
 async function newLead(waId: string, now: Date) {
   await upsertContact(env.DB, waId, now);
   return currentConversation(env.DB, waId, now);
 }
 
-beforeEach(async () => {
-  await env.DB.batch(["handoffs", "tasks", "contacts", "conversations", "messages"].map((t) => env.DB.prepare(`DELETE FROM ${t}`)));
-});
+beforeEach(clearDb);
 
 describe("escalate", () => {
   it("avisa o lead, pausa por 12 h e agenda um aviso", async () => {

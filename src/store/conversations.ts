@@ -52,6 +52,15 @@ export async function bumpBotReplies(db: D1Database, conversationId: number, loc
   return row.bot_replies_today;
 }
 
+/** Conversa mais recente do contato, sem marcar atividade. */
+export async function latestConversation(db: D1Database, waId: string): Promise<Conversation | null> {
+  const row = await db
+    .prepare("SELECT * FROM conversations WHERE wa_id = ? ORDER BY last_activity_at DESC LIMIT 1")
+    .bind(waId)
+    .first<ConversationRow>();
+  return row ? toConversation(row) : null;
+}
+
 export async function setStage(db: D1Database, conversationId: number, stage: Stage): Promise<void> {
   await db.prepare("UPDATE conversations SET stage = ? WHERE id = ?").bind(stage, conversationId).run();
 }

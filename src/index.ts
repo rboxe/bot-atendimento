@@ -1,3 +1,5 @@
+import { runCron } from "./cron/run";
+import { buildDeps } from "./deps";
 import { handleWebhook } from "./webhook/handler";
 
 export { ContactSession } from "./session/contact-session";
@@ -18,5 +20,9 @@ export default {
       });
     }
     return new Response("Not found", { status: 404 });
+  },
+
+  async scheduled(_controller, env, ctx): Promise<void> {
+    ctx.waitUntil(runCron(buildDeps(env)));
   },
 } satisfies ExportedHandler<Env>;
