@@ -19,8 +19,30 @@ const MIN_CONFIDENCE = 0.6;
 const HISTORY_SIZE = 12;
 const STAGES: readonly Stage[] = ["novo", "interessado", "link_enviado", "aluno"];
 
-/** Um turno do bot para as mensagens juntadas de um contato. */
+interface TurnReport {
+  intent?: string;
+  reason?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheReadTokens?: number;
+}
+
+/** Um turno do bot para as mensagens juntadas de um contato. Registra uma linha de log JSON. */
 export async function handleTurn(deps: Deps, waId: string, msgs: InboundMessage[]): Promise<TurnOutcome> {
+  const started = Date.now();
+  const report: TurnReport = {};
+  let outcome: TurnOutcome | "error" = "error";
+  try {
+    outcome = await runTurn(deps, waId, msgs, report);
+    return outcome;
+  } finally {
+    console.log(
+      JSON.stringify({ event: "turn", contact: await contactHash(waId), outcome, ...report, latencyMs: Date.now() - started }),
+    );
+  }
+}
+
+async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report: TurnReport): Promise<TurnOutcome> {
   const now = deps.now();
   await upsertContact(deps.db, waId, now);
   const conversation = await currentConversation(deps.db, waId, now);
@@ -54,6 +76,7 @@ export async function handleTurn(deps: Deps, waId: string, msgs: InboundMessage[
   }
   const escalation = results.find((r) => r.action === "escalate");
   if (escalation && escalation.action === "escalate") {
+    report.reason = escalation.reason;
     await escalate(deps, waId, conversation.id, escalation.reason, escalation.reason === "media" ? COPY.media : undefined);
     return "escalated";
   }
@@ -62,6 +85,7 @@ export async function handleTurn(deps: Deps, waId: string, msgs: InboundMessage[
 
   const today = localDay(now, deps.config.timezone);
   if (conversation.repliesDay === today && conversation.botRepliesToday >= deps.config.maxBotRepliesPerDay) {
+    report.reason = "limite_diario";
     await escalate(deps, waId, conversation.id, "limite_diario");
     return "limit";
   }
@@ -76,15 +100,21 @@ export async function handleTurn(deps: Deps, waId: string, msgs: InboundMessage[
   });
   const answer = await askClaude(deps.claude, request, CLAUDE_TIMEOUT_MS);
   if (!answer.ok) {
+    report.reason = `ia_${answer.reason}`;
     await escalate(deps, waId, conversation.id, `ia_${answer.reason}`, COPY.aiError);
     return "escalated";
   }
 
   const brain = answer.reply;
+  report.intent = brain.intent;
+  report.inputTokens = answer.usage.input_tokens;
+  report.outputTokens = answer.usage.output_tokens;
+  report.cacheReadTokens = answer.usage.cache_read_input_tokens ?? 0;
   const stage: Stage = STAGES.includes(brain.stage as Stage) ? (brain.stage as Stage) : conversation.stage;
   const repeated = conversation.lastIntent === brain.intent && conversation.stage === stage;
   if (brain.escalate || brain.confidence < MIN_CONFIDENCE || repeated) {
     const reason = brain.escalate ? `ia: ${brain.escalate_reason || "pediu professor"}` : repeated ? "intencao_repetida" : "confianca_baixa";
+    report.reason = reason;
     await escalate(deps, waId, conversation.id, reason);
     return "escalated";
   }
@@ -118,6 +148,12 @@ async function sendAndRecord(deps: Deps, waId: string, conversationId: number, t
     createdAt: deps.now(),
     meta: result.sent ? meta : { ...meta, shadow: true },
   });
+}
+
+/** Identificador do contato para logs: 12 caracteres do SHA-256, sem o telefone. */
+async function contactHash(waId: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(waId));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 12);
 }
 
 function localDay(date: Date, timezone: string): string {

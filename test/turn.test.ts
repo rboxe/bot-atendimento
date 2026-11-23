@@ -165,3 +165,23 @@ describe("handleTurn", () => {
     expect(task?.kind).toBe("followup");
   });
 });
+
+describe("log por turno", () => {
+  it("registra um JSON por turno sem o telefone do contato", async () => {
+    const { vi } = await import("vitest");
+    const logs: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((line: unknown) => void logs.push(String(line)));
+    try {
+      const { claude } = claudeReturning([reply()]);
+      const { deps } = makeDeps({ now: t0 }, { claude });
+      await handleTurn(deps, "5527911140014", [msg("5527911140014", "Quanto custa?")]);
+    } finally {
+      spy.mockRestore();
+    }
+    const line = logs.map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((l) => l?.event === "turn");
+    expect(line).toMatchObject({ event: "turn", outcome: "replied", intent: "preco", inputTokens: 10, outputTokens: 5 });
+    expect(line.contact).toHaveLength(12);
+    expect(JSON.stringify(line)).not.toContain("5527911140014");
+    expect(typeof line.latencyMs).toBe("number");
+  });
+});

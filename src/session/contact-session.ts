@@ -1,5 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { loadConfig } from "../config/config";
+import { buildDeps } from "../deps";
+import { onEcho } from "../handoff/handoff";
+import { handleTurn } from "./turn";
 import type { InboundMessage } from "../types";
 import type { BotEvent } from "../webhook/parse";
 import { debounceMs } from "./debounce";
@@ -14,12 +17,14 @@ const WA_ID_KEY = "waId";
 
 /**
  * Uma instância por contato. Junta mensagens em rajada (alarm) e processa um turno por vez.
- * Os runners são ligados à lógica real na Tarefa 14; os testes os substituem.
+ * Os runners chamam a lógica real; os testes podem substituí-los.
  */
 export class ContactSession extends DurableObject<Env> {
-  turnRunner: TurnRunner = async () => {};
-  echoRunner: EchoRunner = async () => {};
-  typingRunner: TypingRunner = async () => {};
+  turnRunner: TurnRunner = async (waId, msgs) => {
+    await handleTurn(buildDeps(this.env), waId, msgs);
+  };
+  echoRunner: EchoRunner = (event) => onEcho(buildDeps(this.env), event.waId, event.wamid, event.text, event.at);
+  typingRunner: TypingRunner = (msg) => buildDeps(this.env).outbox.typing(msg.ycloudId ?? msg.wamid);
 
   async receive(event: Extract<BotEvent, { kind: "inbound" | "echo" }>): Promise<void> {
     if (event.kind === "echo") {

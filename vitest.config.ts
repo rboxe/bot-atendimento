@@ -4,13 +4,49 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig(async () => {
   const migrations = await readD1Migrations(path.join(import.meta.dirname, "migrations"));
+
   return {
-    plugins: [
-      cloudflareTest({
-        wrangler: { configPath: "./wrangler.toml" },
-        miniflare: { bindings: { TEST_MIGRATIONS: migrations } },
-      }),
-    ],
-    test: { setupFiles: ["./test/apply-migrations.ts"] },
+    test: {
+      projects: [
+        {
+          plugins: [
+            cloudflareTest({
+              wrangler: { configPath: "./wrangler.toml" },
+              miniflare: { bindings: { TEST_MIGRATIONS: migrations } },
+            }),
+          ],
+          test: {
+            name: "unit",
+            include: ["test/**/*.test.ts"],
+            exclude: ["test/e2e/**"],
+            setupFiles: ["./test/apply-migrations.ts"],
+          },
+        },
+        {
+          plugins: [
+            cloudflareTest({
+              wrangler: { configPath: "./wrangler.toml" },
+              miniflare: {
+                bindings: {
+                  TEST_MIGRATIONS: migrations,
+                  BOT_MODE: "live",
+                  ALLOWED_NUMBERS: "",
+                  BUSINESS_PHONE: "+5527900000000",
+                  PROFESSOR_NUMBERS: "+5527933330001",
+                  YCLOUD_WEBHOOK_SECRET: "whsec_e2e",
+                  YCLOUD_API_KEY: "ycloud-e2e",
+                  ANTHROPIC_API_KEY: "sk-ant-e2e",
+                },
+              },
+            }),
+          ],
+          test: {
+            name: "e2e",
+            include: ["test/e2e/**/*.test.ts"],
+            setupFiles: ["./test/apply-migrations.ts", "./test/e2e/network-setup.ts"],
+          },
+        },
+      ],
+    },
   };
 });
