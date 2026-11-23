@@ -10,6 +10,8 @@ interface ConversationRow {
   stage: Stage;
   last_intent: string | null;
   ai_disclosed: number;
+  bot_replies_today: number;
+  replies_day: string | null;
 }
 
 /** Devolve a conversa ativa do contato (ou abre uma nova após 48 h parada) e marca atividade em `at`. */
@@ -61,6 +63,14 @@ export async function latestConversation(db: D1Database, waId: string): Promise<
   return row ? toConversation(row) : null;
 }
 
+/** Grava o resultado de uma resposta do bot: etapa, última intenção e aviso de IA já dado. */
+export async function updateAfterReply(db: D1Database, conversationId: number, update: { stage: Stage; lastIntent: string; aiDisclosed: boolean }): Promise<void> {
+  await db
+    .prepare("UPDATE conversations SET stage = ?, last_intent = ?, ai_disclosed = MAX(ai_disclosed, ?) WHERE id = ?")
+    .bind(update.stage, update.lastIntent, update.aiDisclosed ? 1 : 0, conversationId)
+    .run();
+}
+
 export async function setStage(db: D1Database, conversationId: number, stage: Stage): Promise<void> {
   await db.prepare("UPDATE conversations SET stage = ? WHERE id = ?").bind(stage, conversationId).run();
 }
@@ -74,5 +84,7 @@ function toConversation(row: ConversationRow): Conversation {
     stage: row.stage,
     lastIntent: row.last_intent,
     aiDisclosed: row.ai_disclosed === 1,
+    botRepliesToday: row.bot_replies_today,
+    repliesDay: row.replies_day,
   };
 }

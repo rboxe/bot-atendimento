@@ -1,0 +1,167 @@
+import { env } from "cloudflare:workers";
+import { beforeEach, describe, expect, it } from "vitest";
+import type { Message, MessageCreateParams } from "@anthropic-ai/sdk/resources/messages/messages";
+import type { BrainReply, ClaudeLike } from "../src/brain/claude";
+import { COPY } from "../src/copy";
+import { handleTurn } from "../src/session/turn";
+import { getContact } from "../src/store/contacts";
+import { renewPause } from "../src/store/handoffs";
+import type { InboundMessage, InboundType } from "../src/types";
+import { clearDb, makeDeps } from "./helpers/deps";
+
+const t0 = new Date("2026-11-23T15:00:00Z");
+let seq = 0;
+const msg = (waId: string, text?: string, type: InboundType = "text"): InboundMessage => ({
+  waId,
+  wamid: `wamid.turn${++seq}`,
+  type,
+  ...(text !== undefined ? { text } : {}),
+  at: t0,
+});
+
+const reply = (overrides: Partial<BrainReply> = {}): BrainReply => ({
+  reply: "O plano mensal custa R$ 999.",
+  intent: "preco",
+  stage: "interessado",
+  escalate: false,
+  escalate_reason: "",
+  confidence: 0.9,
+  ...overrides,
+});
+
+function claudeReturning(replies: BrainReply[], onCall?: (req: MessageCreateParams) => Promise<void>): { claude: ClaudeLike; requests: MessageCreateParams[] } {
+  const requests: MessageCreateParams[] = [];
+  return {
+    requests,
+    claude: {
+      create: async (req) => {
+        requests.push(req);
+        await onCall?.(req);
+        const next = replies.shift() ?? reply();
+        return {
+          id: "msg",
+          type: "message",
+          role: "assistant",
+          model: "claude-haiku-5-5",
+          content: [{ type: "text", text: JSON.stringify(next), citations: null }],
+          stop_reason: "end_turn",
+          stop_sequence: null,
+          usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+        } as unknown as Message;
+      },
+    },
+  };
+}
+
+beforeEach(clearDb);
+
+describe("handleTurn", () => {
+  it("responde com o texto da IA e o aviso de assistente virtual só na primeira vez", async () => {
+    const { claude } = claudeReturning([reply(), reply({ reply: "As aulas são de segunda a sábado.", intent: "horario" })]);
+    const { deps, sent } = makeDeps({ now: t0 }, { claude });
+    expect(await handleTurn(deps, "5527911140001", [msg("5527911140001", "Quanto custa?")])).toBe("replied");
+    expect(sent[0]?.body).toContain("assistente virtual");
+    expect(sent[0]?.body).toContain("O plano mensal custa R$ 999.");
+
+    expect(await handleTurn(deps, "5527911140001", [msg("5527911140001", "E os horários?")])).toBe("replied");
+    expect(sent[1]?.body).toBe("As aulas são de segunda a sábado.");
+  });
+
+  it("confiança baixa escala", async () => {
+    const { claude } = claudeReturning([reply({ confidence: 0.5 })]);
+    const { deps, sent } = makeDeps({ now: t0 }, { claude });
+    expect(await handleTurn(deps, "5527911140002", [msg("5527911140002", "Vocês têm desconto?")])).toBe("escalated");
+    expect(sent.map((s) => s.body)).toEqual([COPY.escalate]);
+  });
+
+  it("pausa ativa não responde", async () => {
+    const { claude, requests } = claudeReturning([]);
+    const { deps, sent } = makeDeps({ now: t0 }, { claude });
+    await renewPause(env.DB, "5527911140003", new Date(t0.getTime() + 60 * 60_000), t0);
+    expect(await handleTurn(deps, "5527911140003", [msg("5527911140003", "oi?")])).toBe("paused");
+    expect(sent).toEqual([]);
+    expect(requests).toEqual([]);
+  });
+
+  it("eco do professor durante a chamada à IA impede o envio", async () => {
+    const { claude } = claudeReturning([reply()], async () => {
+      await renewPause(env.DB, "5527911140004", new Date(t0.getTime() + 12 * 60 * 60_000), t0);
+    });
+    const { deps, sent } = makeDeps({ now: t0 }, { claude });
+    expect(await handleTurn(deps, "5527911140004", [msg("5527911140004", "Quanto custa?")])).toBe("paused");
+    expect(sent).toEqual([]);
+  });
+
+  it("sétima resposta no mesmo dia escala por limite", async () => {
+    const intents = ["preco", "horario", "localizacao", "agendamento", "outro", "preco"];
+    const { claude } = claudeReturning(intents.map((intent, i) => reply({ intent, stage: i % 2 ? "novo" : "interessado" })));
+    const { deps, sent } = makeDeps({ now: t0 }, { claude });
+    for (let i = 0; i < 6; i++) {
+      expect(await handleTurn(deps, "5527911140005", [msg("5527911140005", `pergunta ${i}?`)])).toBe("replied");
+    }
+    expect(await handleTurn(deps, "5527911140005", [msg("5527911140005", "mais uma?")])).toBe("limit");
+    expect(sent.at(-1)?.body).toBe(COPY.escalate);
+  });
+
+  it("em shadow grava a resposta marcada e não envia nada", async () => {
+    const { claude } = claudeReturning([reply()]);
+    const { deps } = makeDeps({ now: t0 }, { claude, sent: false });
+    expect(await handleTurn(deps, "5527911140006", [msg("5527911140006", "Quanto custa?")])).toBe("replied");
+    const row = await env.DB.prepare("SELECT meta FROM messages WHERE direction = 'bot'").first<{ meta: string }>();
+    expect(JSON.parse(row!.meta).shadow).toBe(true);
+  });
+
+  it("não envia o telefone do contato ao Claude", async () => {
+    const { claude, requests } = claudeReturning([reply()]);
+    const { deps } = makeDeps({ now: t0 }, { claude });
+    await handleTurn(deps, "5527911140007", [msg("5527911140007", "Quanto custa?")]);
+    expect(JSON.stringify(requests[0])).not.toContain("5527911140007");
+  });
+
+  it("PARAR faz opt-out", async () => {
+    const { claude, requests } = claudeReturning([]);
+    const { deps, sent } = makeDeps({ now: t0 }, { claude });
+    expect(await handleTurn(deps, "5527911140008", [msg("5527911140008", "PARAR")])).toBe("optout");
+    expect(sent.map((s) => s.body)).toEqual([COPY.optout]);
+    expect((await getContact(env.DB, "5527911140008"))?.optedOut).toBe(true);
+    expect(requests).toEqual([]);
+  });
+
+  it("mesma intenção duas vezes sem avançar a etapa escala na segunda", async () => {
+    const { claude } = claudeReturning([reply(), reply()]);
+    const { deps } = makeDeps({ now: t0 }, { claude });
+    expect(await handleTurn(deps, "5527911140009", [msg("5527911140009", "Quanto custa?")])).toBe("replied");
+    expect(await handleTurn(deps, "5527911140009", [msg("5527911140009", "Mas quanto custa mesmo?")])).toBe("escalated");
+  });
+
+  it("áudio escala com a mensagem de mídia", async () => {
+    const { claude } = claudeReturning([]);
+    const { deps, sent } = makeDeps({ now: t0 }, { claude });
+    expect(await handleTurn(deps, "5527911140010", [msg("5527911140010", undefined, "audio")])).toBe("escalated");
+    expect(sent.map((s) => s.body)).toEqual([COPY.media]);
+  });
+
+  it("erro da IA escala com a mensagem de erro", async () => {
+    const claude: ClaudeLike = { create: async () => { throw new Error("529 overloaded"); } };
+    const { deps, sent } = makeDeps({ now: t0 }, { claude });
+    expect(await handleTurn(deps, "5527911140011", [msg("5527911140011", "Quanto custa?")])).toBe("escalated");
+    expect(sent.map((s) => s.body)).toEqual([COPY.aiError]);
+  });
+
+  it("mensagem repetida (mesmo wamid) é ignorada", async () => {
+    const { claude } = claudeReturning([reply()]);
+    const { deps, sent } = makeDeps({ now: t0 }, { claude });
+    const m = msg("5527911140012", "Quanto custa?");
+    await handleTurn(deps, "5527911140012", [m]);
+    expect(await handleTurn(deps, "5527911140012", [m])).toBe("ignored");
+    expect(sent).toHaveLength(1);
+  });
+
+  it("agenda follow-up depois de responder", async () => {
+    const { claude } = claudeReturning([reply()]);
+    const { deps } = makeDeps({ now: t0 }, { claude });
+    await handleTurn(deps, "5527911140013", [msg("5527911140013", "Quanto custa?")]);
+    const task = await env.DB.prepare("SELECT kind FROM tasks WHERE wa_id = ? AND status = 'pending'").bind("5527911140013").first<{ kind: string }>();
+    expect(task?.kind).toBe("followup");
+  });
+});

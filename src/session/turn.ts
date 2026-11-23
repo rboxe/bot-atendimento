@@ -1,0 +1,129 @@
+import { askClaude } from "../brain/claude";
+import { prefilter } from "../brain/prefilter";
+import { buildRequest } from "../brain/prompt";
+import { COPY } from "../copy";
+import type { Deps } from "../deps";
+import { scheduleFollowup } from "../followup/followup";
+import { escalate } from "../handoff/handoff";
+import { setOptOut, upsertContact } from "../store/contacts";
+import { bumpBotReplies, currentConversation, updateAfterReply } from "../store/conversations";
+import { activePause } from "../store/handoffs";
+import { insertMessage, recentMessages } from "../store/messages";
+import { cancelTasks } from "../store/tasks";
+import type { InboundMessage, Stage } from "../types";
+
+export type TurnOutcome = "replied" | "escalated" | "paused" | "optout" | "ignored" | "limit";
+
+const CLAUDE_TIMEOUT_MS = 8_000;
+const MIN_CONFIDENCE = 0.6;
+const HISTORY_SIZE = 12;
+const STAGES: readonly Stage[] = ["novo", "interessado", "link_enviado", "aluno"];
+
+/** Um turno do bot para as mensagens juntadas de um contato. */
+export async function handleTurn(deps: Deps, waId: string, msgs: InboundMessage[]): Promise<TurnOutcome> {
+  const now = deps.now();
+  await upsertContact(deps.db, waId, now);
+  const conversation = await currentConversation(deps.db, waId, now);
+  const history = await recentMessages(deps.db, conversation.id, HISTORY_SIZE);
+
+  // Grava as mensagens do turno; as já gravadas (webhook repetido) não contam.
+  const fresh: InboundMessage[] = [];
+  for (const m of msgs) {
+    const inserted = await insertMessage(deps.db, {
+      conversationId: conversation.id,
+      direction: "in",
+      type: m.type,
+      text: m.text ?? null,
+      wamid: m.wamid,
+      createdAt: m.at,
+    });
+    if (inserted) fresh.push(m);
+  }
+  if (fresh.length === 0) return "ignored";
+
+  if (await activePause(deps.db, waId, now)) return "paused";
+
+  // O lead respondeu: o follow-up pendente perde o sentido.
+  await cancelTasks(deps.db, waId, "followup");
+
+  const results = fresh.map(prefilter);
+  if (results.some((r) => r.action === "optout")) {
+    await setOptOut(deps.db, waId, true);
+    await sendAndRecord(deps, waId, conversation.id, COPY.optout, { optout: true });
+    return "optout";
+  }
+  const escalation = results.find((r) => r.action === "escalate");
+  if (escalation && escalation.action === "escalate") {
+    await escalate(deps, waId, conversation.id, escalation.reason, escalation.reason === "media" ? COPY.media : undefined);
+    return "escalated";
+  }
+  const texts = results.flatMap((r) => (r.action === "pass" ? [r.text] : []));
+  if (texts.length === 0) return "ignored";
+
+  const today = localDay(now, deps.config.timezone);
+  if (conversation.repliesDay === today && conversation.botRepliesToday >= deps.config.maxBotRepliesPerDay) {
+    await escalate(deps, waId, conversation.id, "limite_diario");
+    return "limit";
+  }
+
+  const request = buildRequest({
+    baseMd: deps.baseMd,
+    history,
+    turnText: texts.join("\n"),
+    stage: conversation.stage,
+    now,
+    tz: deps.config.timezone,
+  });
+  const answer = await askClaude(deps.claude, request, CLAUDE_TIMEOUT_MS);
+  if (!answer.ok) {
+    await escalate(deps, waId, conversation.id, `ia_${answer.reason}`, COPY.aiError);
+    return "escalated";
+  }
+
+  const brain = answer.reply;
+  const stage: Stage = STAGES.includes(brain.stage as Stage) ? (brain.stage as Stage) : conversation.stage;
+  const repeated = conversation.lastIntent === brain.intent && conversation.stage === stage;
+  if (brain.escalate || brain.confidence < MIN_CONFIDENCE || repeated) {
+    const reason = brain.escalate ? `ia: ${brain.escalate_reason || "pediu professor"}` : repeated ? "intencao_repetida" : "confianca_baixa";
+    await escalate(deps, waId, conversation.id, reason);
+    return "escalated";
+  }
+
+  // O professor pode ter assumido enquanto a IA respondia.
+  if (await activePause(deps.db, waId, deps.now())) return "paused";
+
+  const text = conversation.aiDisclosed ? brain.reply : `${COPY.disclosure(privacyUrl(deps.baseMd))}\n\n${brain.reply}`;
+  await sendAndRecord(deps, waId, conversation.id, text, {
+    intent: brain.intent,
+    stage,
+    confidence: brain.confidence,
+    inputTokens: answer.usage.input_tokens,
+    outputTokens: answer.usage.output_tokens,
+    cacheReadTokens: answer.usage.cache_read_input_tokens ?? 0,
+  });
+  await updateAfterReply(deps.db, conversation.id, { stage, lastIntent: brain.intent, aiDisclosed: true });
+  await bumpBotReplies(deps.db, conversation.id, today);
+  if (stage !== "aluno") await scheduleFollowup(deps, waId, deps.now());
+  return "replied";
+}
+
+async function sendAndRecord(deps: Deps, waId: string, conversationId: number, text: string, meta: Record<string, unknown>): Promise<void> {
+  const result = await deps.outbox.sendText(waId, text);
+  await insertMessage(deps.db, {
+    conversationId,
+    direction: "bot",
+    type: "text",
+    text,
+    wamid: result.wamid,
+    createdAt: deps.now(),
+    meta: result.sent ? meta : { ...meta, shadow: true },
+  });
+}
+
+function localDay(date: Date, timezone: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}
+
+function privacyUrl(baseMd: string): string | undefined {
+  return baseMd.match(/https?:\/\/\S*privacidade\S*/i)?.[0];
+}

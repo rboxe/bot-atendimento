@@ -16,6 +16,9 @@ export interface Conversation {
   stage: Stage;
   lastIntent: string | null;
   aiDisclosed: boolean;
+  botRepliesToday: number;
+  /** Dia local (AAAA-MM-DD) a que botRepliesToday se refere. */
+  repliesDay: string | null;
 }
 
 export type Direction = "in" | "bot" | "human";
