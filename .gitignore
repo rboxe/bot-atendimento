@@ -21,3 +21,6 @@ backend.hcl
 .idea
 .vscode/
 .DS_Store
+
+#Superpowers (rascunho local do executor)
+.superpowers/

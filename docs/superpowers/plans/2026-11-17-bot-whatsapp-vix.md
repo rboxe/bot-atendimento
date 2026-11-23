@@ -26,7 +26,7 @@
 - Testes automatizados rodam local com Node e Vitest, sem Docker. Testes reais são feitos com deploy no Worker de produção, protegido por `BOT_MODE` e `ALLOWED_NUMBERS`.
 - O Terraform cria só o banco D1 `bot-atendimento` (id `b3db1a78-1c56-4568-af62-caed7a9342ab`) e o bucket do estado, ambos já criados. Worker, Durable Object, Cron, variáveis, migrações SQL e segredos ficam com o `wrangler`. Nenhum segredo em arquivo `.tf` ou no estado.
 - Um único ambiente: Worker `bot-atendimento`, sem `[env.*]` no `wrangler.toml`.
-- `ALLOWED_NUMBERS` (var, números E.164 separados por vírgula): se preenchida, o bot só processa contatos da lista. Eventos dos demais são gravados em `events_raw` e mais nada: sem resposta, aviso, follow-up ou pausa. Vazia significa todos. Valor inicial: o WhatsApp pessoal do dono.
+- `ALLOWED_NUMBERS` (var, números E.164 separados por vírgula): se preenchida, o bot só processa contatos da lista. Eventos dos demais são gravados em `events_raw` e mais nada: sem resposta, aviso, follow-up ou pausa. Vazia significa todos. Valor para os testes reais: `+5527998833460` (único número permitido no momento).
 
 ## Foco da revisão
 
