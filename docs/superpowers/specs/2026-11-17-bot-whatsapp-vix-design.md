@@ -47,8 +47,8 @@ O bot deve responder na hora, com informações corretas e no mesmo padrão, con
 - **LGPD:** enviar à IA só o texto da conversa, sem o telefone. Não pedir nem guardar dados de saúde ou número de cartão.
 - **Um único repositório git:** `git@github.com:rboxe/bot-atendimento.git`.
 - **Linguagem:** TypeScript.
-- **Infraestrutura como código:** o Terraform (provider `cloudflare/cloudflare` 5.x) cria só a infraestrutura: os bancos D1 de `dev` e `prod`. Código, configuração do Worker, Durable Objects, Cron, variáveis, migrações SQL e segredos ficam com a CLI da Cloudflare (`wrangler`). Os segredos nunca entram no Terraform, porque ficariam em texto puro no estado.
-- **Ambiente local em Docker:** todo o desenvolvimento e os testes rodam via `docker compose`, sem instalar Node, Wrangler ou Terraform na máquina.
+- **Infraestrutura como código:** o Terraform (provider `cloudflare/cloudflare` 5.x) cria só a infraestrutura: o bucket R2 do estado e o banco D1 de produção. Código, configuração do Worker, Durable Objects, Cron, variáveis, migrações SQL e segredos ficam com a CLI da Cloudflare (`wrangler`). Os segredos nunca entram no Terraform, porque ficariam em texto puro no estado.
+- **Testes:** automatizados rodam local com Node e Vitest, sem Docker. Testes reais são feitos com deploy no Worker de produção, protegido por `BOT_MODE` e pela lista `ALLOWED_NUMBERS`.
 
 ## 6. Visão geral
 
@@ -120,7 +120,8 @@ Tudo que muda por ambiente ou por CT fica fora do código.
 
 | Nome | Valor inicial | Função |
 |---|---|---|
-| `BOT_MODE` | `shadow` | `off`, `shadow` ou `live` (seção 11) |
+| `BOT_MODE` | `off` | `off`, `shadow` ou `live` (seção 11) |
+| `ALLOWED_NUMBERS` | vazio | Números E.164 separados por vírgula. Se preenchida, o bot só processa esses contatos. Vazia significa todos |
 | `BUSINESS_PHONE` | número de Vix | Remetente das mensagens |
 | `BUSINESS_HOURS` | `seg-sex 06:00-22:00; sab 08:00-12:00` (fictício) | Reavisos e mensagem de "fora do horário" |
 | `TIMEZONE` | `America/Sao_Paulo` | |
@@ -133,19 +134,16 @@ Tudo que muda por ambiente ou por CT fica fora do código.
 | `TEMPLATE_ALERT_NAME` | nome do template de utilidade | |
 | `RETENTION_DAYS` | `90` | Limpeza de mensagens |
 
-## 8.1 Ambientes e deploy
+## 8.1 Ambiente e deploy
 
-| Ambiente | Onde roda | Uso |
-|---|---|---|
-| Local | `docker compose up dev` (`wrangler dev`, D1 e Durable Objects simulados em SQLite) | Desenvolvimento e testes, com YCloud e Anthropic simuladas |
-| `dev` | Worker `bot-atendimento-dev` na Cloudflare, banco `bot-atendimento-dev` | Testes com WhatsApp de verdade, usando o WhatsApp pessoal do dono como lead |
-| `prod` | Worker `bot-atendimento`, banco `bot-atendimento` | Número de Vix |
+Há um único ambiente na Cloudflare: o Worker `bot-atendimento` com o banco `bot-atendimento` (id `b3db1a78-1c56-4568-af62-caed7a9342ab`), decisão do dono.
 
-- **Infra:** `terraform apply` em `iac/terraform/application`, rodando no container `terraform`. O estado fica num bucket R2 criado uma vez por `iac/terraform/bootstrap` **(decisão do Claude)**.
-- **Deploy:** `wrangler deploy --env dev` ou `--env prod`, que também aplica a migração do Durable Object e o Cron.
-- **Tabelas:** `wrangler d1 migrations apply DB --env <ambiente> --remote`.
-- **Segredos:** `wrangler secret put <NOME> --env <ambiente>`.
-- **Webhook real em `dev`:** a URL pública do Worker `dev` é cadastrada na YCloud enquanto o número de Vix não estiver conectado. Testar webhook real na máquina local fica fora da v1 **(decisão do Claude)**.
+- **Infra:** Terraform em `iac/terraform/backend` (bucket R2 do estado) e `iac/terraform/application` (banco D1), workspace `rboxe-prod`. Já aplicados.
+- **Deploy:** `wrangler deploy`, que também aplica a migração do Durable Object e o Cron.
+- **Tabelas:** `wrangler d1 migrations apply DB --remote`.
+- **Segredos:** `wrangler secret put <NOME>`.
+- **Testes reais em produção sem afetar alunos:** `ALLOWED_NUMBERS` com o WhatsApp pessoal do dono. Os demais contatos são ignorados pelo bot e continuam sendo atendidos pelos professores no app.
+- **Logs:** `wrangler tail`.
 
 ## 9. Dados (D1)
 
@@ -166,7 +164,8 @@ Tudo que muda por ambiente ou por CT fica fora do código.
 1. O Worker valida `YCloud-Signature` (HMAC-SHA256 do corpo) e devolve 401 se falhar.
 2. Grava em `events_raw` e devolve 200 rápido. O processamento segue com `ctx.waitUntil`.
 3. Deduplica pelo `wamid`, porque a YCloud reenvia em caso de falha.
-4. Encaminha para o Durable Object do contato (`idFromName(wa_id)`).
+4. Se `ALLOWED_NUMBERS` estiver preenchida e o contato não estiver nela, para aqui: sem resposta, aviso, follow-up ou pausa.
+5. Encaminha para o Durable Object do contato (`idFromName(wa_id)`).
 
 Eventos tratados:
 
@@ -279,7 +278,7 @@ A Meta envia o histórico de até 6 meses uma única vez, nas 24 horas após con
 | `shadow` | Gera a resposta e grava com a marca `shadow`, mas não envia nada ao lead nem avisa professores. A revisão é feita pela consulta "respostas em sombra" de `docs/queries.sql` **(decisão do Claude: mandar resumo ao professor exigiria template fora da janela)** |
 | `live` | Comportamento completo |
 
-Começa em `shadow` por uma semana após conectar Vix.
+Começa em `off`. Para testes, `live` com `ALLOWED_NUMBERS` restrita ao dono. Depois de conectar Vix, uma semana em `shadow` sem lista e então `live`.
 
 ## 12. Vários CTs depois
 

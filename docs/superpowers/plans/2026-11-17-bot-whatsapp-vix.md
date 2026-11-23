@@ -6,7 +6,7 @@
 
 **Arquitetura:** o Worker valida e grava cada webhook e o encaminha a um Durable Object por contato, que junta mensagens e processa um turno de cada vez. Estado e tarefas ficam no D1, e um Cron executa follow-ups, reavisos e limpeza. Toda chamada externa (Anthropic, YCloud, relógio) passa por interfaces injetadas, para os testes usarem versões falsas.
 
-**Stack:** TypeScript (`strict`), Cloudflare Workers + Durable Objects (com SQLite) + D1 + Cron Triggers, Wrangler, `@anthropic-ai/sdk`, `yaml`, Vitest com `@cloudflare/vitest-pool-workers`, Terraform com o provider `cloudflare/cloudflare` 5.x e Docker Compose.
+**Stack:** TypeScript (`strict`), Cloudflare Workers + Durable Objects (com SQLite) + D1 + Cron Triggers, Wrangler, `@anthropic-ai/sdk`, `yaml`, Vitest com `@cloudflare/vitest-pool-workers`, Node 24 local e Terraform com o provider `cloudflare/cloudflare` 5.x (infra já criada).
 
 **Spec:** `docs/superpowers/specs/2026-11-17-bot-whatsapp-vix-design.md`
 
@@ -19,13 +19,14 @@
 - Nenhum dígito na resposta da IA fora de placeholder `{{chave}}`, exceto números presentes na mensagem do lead no mesmo turno.
 - `confidence` abaixo de 0,6 escala.
 - Mensagem livre só até 24 h após a última mensagem do contato. Depois, só template.
-- Valores iniciais das vars: `BOT_MODE=shadow`, `HUMAN_PAUSE_HOURS=12`, `MAX_BOT_REPLIES_PER_DAY=6`, `DEBOUNCE_MIN_MS=2500`, `DEBOUNCE_MAX_MS=8000`, `ALERT_COOLDOWN_MIN=15`, `REALERT_AFTER_MIN=120`, `FOLLOWUP_AFTER_HOURS=20`, `RETENTION_DAYS=90`, `TIMEZONE=America/Sao_Paulo`.
+- Valores iniciais das vars: `BOT_MODE=off`, `ALLOWED_NUMBERS=` (vazio), `HUMAN_PAUSE_HOURS=12`, `MAX_BOT_REPLIES_PER_DAY=6`, `DEBOUNCE_MIN_MS=2500`, `DEBOUNCE_MAX_MS=8000`, `ALERT_COOLDOWN_MIN=15`, `REALERT_AFTER_MIN=120`, `FOLLOWUP_AFTER_HOURS=20`, `RETENTION_DAYS=90`, `TIMEZONE=America/Sao_Paulo`.
 - Segredos só via `wrangler secret` e `.dev.vars`, nunca no git: `ANTHROPIC_API_KEY`, `YCLOUD_API_KEY`, `YCLOUD_WEBHOOK_SECRET`, `PROFESSOR_NUMBERS`.
 - Textos fixos ao lead ficam em `src/copy.ts`, em português, sem promessa de prazo.
 - Todo o repositório em um só git (`git@github.com:rboxe/bot-atendimento.git`). Nenhuma API não oficial do WhatsApp.
-- Todo comando `npx`, `npm` ou `terraform` deste plano roda dentro do container: `docker compose run --rm app <comando>` para Node e `terraform` local para o Terraform. Nada é instalado na máquina do dono além do Docker.
-- O Terraform cria só os bancos D1 (`bot-atendimento-dev` e `bot-atendimento`) e o bucket do estado. Worker, Durable Object, Cron, variáveis, migrações SQL e segredos ficam com o `wrangler`. Nenhum segredo em arquivo `.tf` ou no estado.
-- Ambientes do `wrangler.toml`: `[env.dev]` (Worker `bot-atendimento-dev`) e `[env.prod]` (Worker `bot-atendimento`). Bindings e vars são repetidos em cada ambiente, porque o Wrangler não os herda.
+- Testes automatizados rodam local com Node e Vitest, sem Docker. Testes reais são feitos com deploy no Worker de produção, protegido por `BOT_MODE` e `ALLOWED_NUMBERS`.
+- O Terraform cria só o banco D1 `bot-atendimento` (id `b3db1a78-1c56-4568-af62-caed7a9342ab`) e o bucket do estado, ambos já criados. Worker, Durable Object, Cron, variáveis, migrações SQL e segredos ficam com o `wrangler`. Nenhum segredo em arquivo `.tf` ou no estado.
+- Um único ambiente: Worker `bot-atendimento`, sem `[env.*]` no `wrangler.toml`.
+- `ALLOWED_NUMBERS` (var, números E.164 separados por vírgula): se preenchida, o bot só processa contatos da lista. Eventos dos demais são gravados em `events_raw` e mais nada: sem resposta, aviso, follow-up ou pausa. Vazia significa todos. Valor inicial: o WhatsApp pessoal do dono.
 
 ## Foco da revisão
 
@@ -68,16 +69,15 @@ Situações que a spec implica e que mais podem dar errado, cada uma com teste n
 | `knowledge/base.md`, `knowledge/facts.yaml` | Base fictícia |
 | `evals/cases.yaml`, `evals/run.ts` | Avaliação contra a API real |
 | `docs/queries.sql`, `docs/ycloud-notes.md`, `README.md` | Consultas, formatos da YCloud e passo a passo de setup |
-| `Dockerfile`, `docker-compose.yml` | Ambiente local: serviços `app` (Node + Wrangler) e `dev` (`wrangler dev` na porta 8787) |
 | `iac/terraform/bootstrap/main.tf` | Bucket R2 do estado do Terraform, com estado local fora do git |
-| `iac/terraform/application/*.tf` | Bancos D1 de `dev` e `prod`, com backend no R2 |
+| `iac/terraform/application/*.tf` | Banco D1 de produção, com backend no R2 (já feito) |
 
 ---
 
 ### Tarefa 1: Base do projeto
 
 **Arquivos:**
-- Criar: `Dockerfile`, `docker-compose.yml`, `package.json`, `tsconfig.json`, `wrangler.toml`, `vitest.config.ts`, `.gitignore`, `.dev.vars.example`, `src/index.ts`, `src/types.ts`, `test/env.d.ts`
+- Criar: `package.json`, `tsconfig.json`, `wrangler.toml`, `vitest.config.ts`, `.gitignore`, `.dev.vars.example`, `src/index.ts`, `src/types.ts`, `test/env.d.ts`
 - Teste: `test/health.test.ts`
 
 **Interfaces:**
@@ -85,15 +85,14 @@ Situações que a spec implica e que mais podem dar errado, cada uma com teste n
 - Produz: rota `GET /health` → `200` com corpo `ok`.
 
 - [ ] **Passo 1:** `git init`, `git remote add origin git@github.com:rboxe/bot-atendimento.git`.
-- [ ] **Passo 2:** `Dockerfile` a partir de `node:22-bookworm-slim` (workerd precisa de glibc), com diretório `/app`. `docker-compose.yml` com dois serviços: `app` (essa imagem, volume `.:/app` e volume nomeado para `node_modules`) e `dev` (mesma imagem, `npx wrangler dev --env dev --ip 0.0.0.0 --port 8787`, porta `8787:8787`). O Terraform roda local, fora do Docker.
-- [ ] **Passo 3:** pelo container `app`, `npm init -y` e instalar `wrangler`, `typescript`, `vitest`, `@cloudflare/vitest-pool-workers`, `@cloudflare/workers-types`, `@anthropic-ai/sdk` e `yaml`.
-- [ ] **Passo 4:** escrever `wrangler.toml` com `main = "src/index.ts"`, `compatibility_flags = ["nodejs_compat"]`, a migração do Durable Object (`tag = "v1"`, `new_sqlite_classes = ["ContactSession"]`), a regra `[[rules]] type = "Text"` para `**/*.md` e `**/*.yaml`, e os ambientes `[env.dev]` (`name = "bot-atendimento-dev"`) e `[env.prod]` (`name = "bot-atendimento"`). Cada ambiente tem o binding D1 `DB` (`database_id` vazio até a Tarefa 2, `migrations_dir = "migrations"`), o Durable Object `CONTACT_SESSION` → `ContactSession`, `triggers.crons = ["*/5 * * * *"]` e as `vars` das restrições globais.
-- [ ] **Passo 5:** `.dev.vars.example` com os 4 segredos vazios. `.gitignore` com `node_modules`, `.dev.vars`, `.wrangler`, `**/.terraform`, `iac/terraform/bootstrap/terraform.tfstate*` e `*.tfvars`.
-- [ ] **Passo 6: teste que falha.** Em `vitest.config.ts`, apontar o pool de Workers para o `wrangler.toml` com `environment: "dev"`. `test/health.test.ts`: `SELF.fetch("https://x/health")` → `status === 200` e `text() === "ok"`. `GET /qualquer` → `404`.
-- [ ] **Passo 7:** rodar `docker compose run --rm app npx vitest run test/health.test.ts`. Esperado: FAIL.
-- [ ] **Passo 8:** implementar o `fetch` em `src/index.ts` com as duas rotas e exportar uma classe `ContactSession` vazia.
-- [ ] **Passo 9:** rodar de novo. Esperado: PASS. Rodar também `docker compose run --rm app npx wrangler deploy --dry-run --env dev`. Esperado: sem erro. Rodar `docker compose up dev` e `curl localhost:8787/health`. Esperado: `ok`.
-- [ ] **Passo 10:** commit `chore: base do projeto com Docker`.
+- [ ] **Passo 2:** `npm init -y` e instalar `wrangler`, `typescript`, `vitest`, `@cloudflare/vitest-pool-workers`, `@cloudflare/workers-types`, `@anthropic-ai/sdk` e `yaml`.
+- [ ] **Passo 3:** escrever `wrangler.toml` com `name = "bot-atendimento"`, `main = "src/index.ts"`, `compatibility_flags = ["nodejs_compat"]`, binding D1 `DB` (`database_name = "bot-atendimento"`, `database_id = "b3db1a78-1c56-4568-af62-caed7a9342ab"`, `migrations_dir = "migrations"`), Durable Object `CONTACT_SESSION` → `ContactSession` com migração `tag = "v1"`, `new_sqlite_classes = ["ContactSession"]`, `[triggers] crons = ["*/5 * * * *"]`, `[vars]` das restrições globais (com `BOT_MODE = "off"` e `ALLOWED_NUMBERS` vazio até o teste real) e regra `[[rules]] type = "Text"` para `**/*.md` e `**/*.yaml`.
+- [ ] **Passo 4:** `.dev.vars.example` com os 4 segredos vazios. `.gitignore` com `node_modules`, `.dev.vars`, `.wrangler`, `**/.terraform`, `iac/terraform/bootstrap/terraform.tfstate*` e `*.tfvars`.
+- [ ] **Passo 5: teste que falha.** Em `vitest.config.ts`, apontar o pool de Workers para o `wrangler.toml`. `test/health.test.ts`: `SELF.fetch("https://x/health")` → `status === 200` e `text() === "ok"`. `GET /qualquer` → `404`.
+- [ ] **Passo 6:** rodar `npx vitest run test/health.test.ts`. Esperado: FAIL.
+- [ ] **Passo 7:** implementar o `fetch` em `src/index.ts` com as duas rotas e exportar uma classe `ContactSession` vazia.
+- [ ] **Passo 8:** rodar de novo. Esperado: PASS. Rodar também `npx wrangler deploy --dry-run`. Esperado: sem erro.
+- [ ] **Passo 9:** commit `chore: base do projeto`.
 
 ### Tarefa 2: Infraestrutura com Terraform (já feita)
 
@@ -102,7 +101,7 @@ Criada em 2026-11-17 seguindo o padrão de `causaganha-iac/terraform/application
 **Arquivos:** `iac/terraform/backend/` (bucket R2 do estado, workspace `rboxe-prod`), `iac/terraform/application/` (`provider.tf`, `variables.tf`, `locals.commons.tf`, `locals.development.tf`, `locals.production.tf`, `d1.tf`, `outputs.tf`) e `iac/terraform/README.md`.
 
 **Interfaces:**
-- Workspaces `rboxe-dev` e `rboxe-prod`. O workspace `default` dá erro de propósito.
+- Workspace `rboxe-prod`. O workspace `default` dá erro de propósito.
 - Output `d1_database_id`, que preenche o `database_id` do ambiente correspondente no `wrangler.toml`.
 - Account ID no mapa `environment` de `variables.tf`. Token via `CLOUDFLARE_API_TOKEN` e chaves S3 do R2 via `AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY`.
 
@@ -117,13 +116,13 @@ Criada em 2026-11-17 seguindo o padrão de `causaganha-iac/terraform/application
 
 **Interfaces:**
 - Consome: `Env` (Tarefa 1).
-- Produz: `type BotMode = "off" | "shadow" | "live"`, `interface Config` (vars já convertidas em número, `professorNumbers: string[]`, `hours: WeeklyHours`) e `loadConfig(env: Env): Config`, que lança `Error` com o nome da variável inválida ou ausente.
+- Produz: `type BotMode = "off" | "shadow" | "live"`, `interface Config` (vars já convertidas em número, `professorNumbers: string[]`, `allowedNumbers: string[]` (vazio = todos), `hours: WeeklyHours`) e `isAllowed(config: Config, waId: string): boolean` e `loadConfig(env: Env): Config`, que lança `Error` com o nome da variável inválida ou ausente.
 - Produz: `parseHours(spec: string): WeeklyHours`, `isOpen(at: Date, hours: WeeklyHours, tz: string): boolean`, `nextOpening(at: Date, hours: WeeklyHours, tz: string): Date` e `businessMinutesBetween(a: Date, b: Date, hours: WeeklyHours, tz: string): number`.
 
 - [ ] **Passo 1: testes que falham.**
-  - `loadConfig` com `PROFESSOR_NUMBERS = "+5527999990001, +5527999990002"` → `professorNumbers` com 2 itens sem espaço. `BOT_MODE = "xpto"` → lança erro contendo `BOT_MODE`. `HUMAN_PAUSE_HOURS = "abc"` → lança erro.
+  - `loadConfig` com `PROFESSOR_NUMBERS = "+5527999990001, +5527999990002"` → `professorNumbers` com 2 itens sem espaço. `BOT_MODE = "xpto"` → lança erro contendo `BOT_MODE`. `HUMAN_PAUSE_HOURS = "abc"` → lança erro. `ALLOWED_NUMBERS = ""` → `isAllowed` verdadeiro para qualquer número. `ALLOWED_NUMBERS = "+5527999990001"` → verdadeiro para `5527999990001` e falso para `5527999990002` (comparar só os dígitos).
   - `parseHours("seg-sex 06:00-22:00; sab 08:00-12:00")`: `isOpen` às 07:00 de terça em São Paulo → `true`, às 23:00 de terça → `false`, às 10:00 de domingo → `false`. `nextOpening` no sábado às 13:00 → segunda às 06:00 (São Paulo). `businessMinutesBetween` de sexta 21:00 a segunda 07:00 → `120`.
-- [ ] **Passo 2:** rodar `docker compose run --rm app npx vitest run test/config.test.ts test/hours.test.ts`. Esperado: FAIL.
+- [ ] **Passo 2:** rodar `npx vitest run test/config.test.ts test/hours.test.ts`. Esperado: FAIL.
 - [ ] **Passo 3:** implementar. Converter horários com `Intl.DateTimeFormat` no fuso `tz`, sem biblioteca de datas.
 - [ ] **Passo 4:** rodar. Esperado: PASS.
 - [ ] **Passo 5:** commit `feat: configuração e horário comercial`.
@@ -156,7 +155,7 @@ Criada em 2026-11-17 seguindo o padrão de `causaganha-iac/terraform/application
   - `activePause` devolve a data antes do vencimento e `null` depois.
   - `dueTasks` traz só tarefas vencidas e pendentes.
   - `purgeOld` com 90 dias apaga mensagens de 91 dias e mantém as de 89. Apaga `events_raw` com mais de 7 dias.
-- [ ] **Passo 2:** rodar `docker compose run --rm app npx vitest run test/store.test.ts`. Esperado: FAIL.
+- [ ] **Passo 2:** rodar `npx vitest run test/store.test.ts`. Esperado: FAIL.
 - [ ] **Passo 3:** escrever a migração e as funções.
 - [ ] **Passo 4:** rodar. Esperado: PASS.
 - [ ] **Passo 5:** commit `feat: esquema e acesso ao D1`.
@@ -176,7 +175,7 @@ Criada em 2026-11-17 seguindo o padrão de `causaganha-iac/terraform/application
 - [ ] **Passo 2: testes que falham.**
   - `fillPlaceholders("Custa {{preco.mensal}}", facts)` → `"Custa R$ 999"`. `{{preco.anual}}` → `unknown` contém `"preco.anual"`.
   - `validateReply("Custa R$ 150", "quanto custa?")` → `reason: "digit"`. `"Custa {{preco.mensal}}"` → `ok`. `"Pode vir às 7h"` com o lead dizendo "posso ir às 7h?" → `ok`. Texto com 61 palavras → `"too_long"`. Dois `?` → `"too_many_questions"`. Texto vazio → `"empty"`.
-- [ ] **Passo 3:** rodar `docker compose run --rm app npx vitest run test/facts.test.ts test/validate.test.ts`. Esperado: FAIL.
+- [ ] **Passo 3:** rodar `npx vitest run test/facts.test.ts test/validate.test.ts`. Esperado: FAIL.
 - [ ] **Passo 4:** implementar. O validador remove os placeholders do texto antes de procurar dígitos com `/\d/`. Os números do lead são extraídos com `/\d+/g` e liberados.
 - [ ] **Passo 5:** rodar. Esperado: PASS.
 - [ ] **Passo 6:** commit `feat: fatos, placeholders e validador`.
@@ -198,7 +197,7 @@ Criada em 2026-11-17 seguindo o padrão de `causaganha-iac/terraform/application
   - Áudio → `escalate` com `reason: "media"`. Figurinha e reação → `ignore`.
   - Texto vazio ou só espaços → `ignore`. "👊🔥" → `pass`. Texto de 3.000 caracteres → `pass` com `text.length === 2000`.
   - "Quanto custa?" → `pass`.
-- [ ] **Passo 2:** rodar `docker compose run --rm app npx vitest run test/prefilter.test.ts`. Esperado: FAIL.
+- [ ] **Passo 2:** rodar `npx vitest run test/prefilter.test.ts`. Esperado: FAIL.
 - [ ] **Passo 3:** implementar. Normalizar com `normalize("NFD")`, remover acentos e passar para minúsculas antes de comparar com a lista de termos da spec (seção 10.2).
 - [ ] **Passo 4:** rodar. Esperado: PASS.
 - [ ] **Passo 5:** commit `feat: pré-filtro`.
@@ -219,7 +218,7 @@ Criada em 2026-11-17 seguindo o padrão de `causaganha-iac/terraform/application
   - `buildRequest`: `model === "claude-haiku-5-5"`, `thinking` igual a `{ type: "disabled" }` e `max_tokens === 400`. O último bloco de `system` tem `cache_control` igual a `{ type: "ephemeral", ttl: "1h" }`. O `system` não contém a data de `now` nem o `stage`. O `system` contém `{{preco.mensal}}`, mas não `R$ 999`. `messages` tem no máximo 13 itens (12 do histórico + o turno). `output_config.format` usa o esquema da spec (seção 10.3).
   - Montar a mesma requisição duas vezes com `now` diferente → `system` idêntico byte a byte.
   - `askClaude` com cliente falso: JSON válido → `ok`. `stop_reason: "refusal"` → `refusal`. Cliente que demora 9 s com `timeoutMs = 8000` → `timeout`. Cliente que lança erro 429 → `api_error`. Texto que não é JSON → `invalid_json`.
-- [ ] **Passo 2:** rodar `docker compose run --rm app npx vitest run test/prompt.test.ts test/claude.test.ts`. Esperado: FAIL.
+- [ ] **Passo 2:** rodar `npx vitest run test/prompt.test.ts test/claude.test.ts`. Esperado: FAIL.
 - [ ] **Passo 3:** implementar. Confirmar o formato de `output_config.format` e de `cache_control` no README TypeScript da skill `claude-api` antes de escrever. O prompt do `system` segue as regras da spec: só falar da RBoxe, nunca escrever número (usar placeholders), uma pergunta por resposta, conduzir até `{{links.agendamento}}` e escalar em dúvida.
 - [ ] **Passo 4:** rodar. Esperado: PASS.
 - [ ] **Passo 5:** commit `feat: prompt e cliente do Claude`.
@@ -239,7 +238,7 @@ Criada em 2026-11-17 seguindo o padrão de `causaganha-iac/terraform/application
 - [ ] **Passo 2: testes que falham.** Usar o formato registrado no passo 1.
   - Assinatura gerada com o segredo `"s3cret"` sobre `'{"a":1}'` → `true`. Corpo alterado → `false`. Header ausente → `false`. Timestamp de 6 minutos atrás → `false`.
   - `outbox` em `shadow`: `sendText` não chama o `fetch` falso e devolve `sent: false`. Em `live`: chama uma vez com a URL e o header `X-API-Key` registrados.
-- [ ] **Passo 3:** rodar `docker compose run --rm app npx vitest run test/signature.test.ts test/outbox.test.ts`. Esperado: FAIL.
+- [ ] **Passo 3:** rodar `npx vitest run test/signature.test.ts test/outbox.test.ts`. Esperado: FAIL.
 - [ ] **Passo 4:** implementar.
 - [ ] **Passo 5:** rodar. Esperado: PASS.
 - [ ] **Passo 6:** commit `feat: cliente YCloud, assinatura e modos de envio`.
@@ -261,9 +260,10 @@ Criada em 2026-11-17 seguindo o padrão de `causaganha-iac/terraform/application
   - Mensagem recebida válida → `200`, uma linha em `events_raw` e o Durable Object chamado uma vez.
   - **Foco da revisão 1:** o mesmo payload enviado duas vezes → `200` nas duas, mas o Durable Object é chamado só uma vez.
   - Tipo desconhecido → `200` e `kind: "ignored"`.
+  - Com `ALLOWED_NUMBERS` preenchida, mensagem e eco de um número fora da lista → `200`, linha em `events_raw` e o Durable Object não é chamado.
   - Evento de histórico → linha em `history_import`.
-- [ ] **Passo 2:** rodar `docker compose run --rm app npx vitest run test/webhook.test.ts`. Esperado: FAIL.
-- [ ] **Passo 3:** implementar. A chave de deduplicação é o id do evento da YCloud. Se não existir, usar o `wamid`. Eventos cujo número da empresa for diferente de `BUSINESS_PHONE` viram `ignored`. Isso prepara a entrada de outro CT só com configuração (spec, seção 12).
+- [ ] **Passo 2:** rodar `npx vitest run test/webhook.test.ts`. Esperado: FAIL.
+- [ ] **Passo 3:** implementar. A chave de deduplicação é o id do evento da YCloud. Se não existir, usar o `wamid`. Eventos cujo número da empresa for diferente de `BUSINESS_PHONE` viram `ignored`. Contatos fora de `isAllowed` não seguem para o Durable Object. Isso prepara a entrada de outro CT só com configuração (spec, seção 12).
 - [ ] **Passo 4:** rodar. Esperado: PASS.
 - [ ] **Passo 5:** commit `feat: webhook da YCloud`.
 
@@ -287,7 +287,7 @@ Criada em 2026-11-17 seguindo o padrão de `causaganha-iac/terraform/application
   - **Foco da revisão 3:** uma mensagem que chega enquanto o `TurnRunner` está rodando é processada em um segundo turno, depois do primeiro, nunca em paralelo.
   - Eco recebido → `onEcho` chamado sem esperar o alarm.
   - Três mensagens em sequência → `typing` chamado uma única vez.
-- [ ] **Passo 2:** rodar `docker compose run --rm app npx vitest run test/debounce.test.ts test/contact-session.test.ts`. Esperado: FAIL.
+- [ ] **Passo 2:** rodar `npx vitest run test/debounce.test.ts test/contact-session.test.ts`. Esperado: FAIL.
 - [ ] **Passo 3:** implementar.
 - [ ] **Passo 4:** rodar. Esperado: PASS.
 - [ ] **Passo 5:** commit `feat: Durable Object por contato`.
@@ -317,7 +317,7 @@ Ordem obrigatória: gravar as mensagens; pausa ativa → `paused` (e aviso se ho
   - "PARAR" → `optout`, `COPY.optout` enviado e `contacts.opted_out = 1`.
   - Mesma `intent` devolvida em 2 turnos seguidos sem mudança de `stage` → `escalated` no segundo.
   - Áudio → `escalated`, com `COPY.media` enviado no lugar de `COPY.escalateOpen`.
-- [ ] **Passo 2:** rodar `docker compose run --rm app npx vitest run test/turn.test.ts`. Esperado: FAIL.
+- [ ] **Passo 2:** rodar `npx vitest run test/turn.test.ts`. Esperado: FAIL.
 - [ ] **Passo 3:** implementar.
 - [ ] **Passo 4:** rodar. Esperado: PASS.
 - [ ] **Passo 5:** commit `feat: turno do bot`.
@@ -340,7 +340,7 @@ Ordem obrigatória: gravar as mensagens; pausa ativa → `paused` (e aviso se ho
   - `runAlerts` com 3 tarefas do mesmo período e 2 professores → 2 envios de template, cada um com parâmetro `"3"`. Nova tarefa 5 minutos depois → nenhum envio, adiado pelo intervalo mínimo.
   - Tarefa de aviso às 23:00 → reagendada para a abertura, sem envio.
   - Handoff ainda aberto 120 minutos comerciais depois → `realert` enviado.
-- [ ] **Passo 2:** rodar `docker compose run --rm app npx vitest run test/handoff.test.ts`. Esperado: FAIL.
+- [ ] **Passo 2:** rodar `npx vitest run test/handoff.test.ts`. Esperado: FAIL.
 - [ ] **Passo 3:** implementar.
 - [ ] **Passo 4:** rodar. Esperado: PASS.
 - [ ] **Passo 5:** commit `feat: passagem para o professor`.
@@ -364,7 +364,7 @@ Ordem obrigatória: gravar as mensagens; pausa ativa → `paused` (e aviso se ho
   - Opt-out → `skipped`.
   - Última mensagem do lead há 25 h → `skipped`, porque está fora da janela.
   - `runCron` às 03:02 → `purgeOld` chamado. Às 10:00 → não chamado.
-- [ ] **Passo 2:** rodar `docker compose run --rm app npx vitest run test/followup.test.ts test/cron.test.ts`. Esperado: FAIL.
+- [ ] **Passo 2:** rodar `npx vitest run test/followup.test.ts test/cron.test.ts`. Esperado: FAIL.
 - [ ] **Passo 3:** implementar e ligar o `scheduled` do Worker a `runCron`.
 - [ ] **Passo 4:** rodar. Esperado: PASS.
 - [ ] **Passo 5:** commit `feat: follow-up e cron`.
@@ -384,10 +384,10 @@ Ordem obrigatória: gravar as mensagens; pausa ativa → `paused` (e aviso se ho
   - Webhook "oi" + "quanto custa?" → depois do alarm, uma única resposta enviada com `R$ 999`.
   - Webhook de eco → a próxima mensagem do lead não recebe resposta.
   - Webhook "quero cancelar" → mensagem de escalonamento e tarefa `alert` criada.
-- [ ] **Passo 2:** rodar `docker compose run --rm app npx vitest run test/e2e.test.ts`. Esperado: FAIL. Ajustar a ligação entre as peças até passar.
+- [ ] **Passo 2:** rodar `npx vitest run test/e2e.test.ts`. Esperado: FAIL. Ajustar a ligação entre as peças até passar.
 - [ ] **Passo 3:** escrever `docs/queries.sql` com taxa de escalonamento por dia, respostas por conversa, links de agendamento enviados, motivos de reprovação do validador, custo estimado por dia (a partir dos tokens) e "respostas em sombra".
-- [ ] **Passo 4:** completar o `README.md` com o passo a passo de setup, sempre pelos containers: infraestrutura (Tarefa 2), `wrangler d1 migrations apply DB --env <ambiente> --remote`, os 4 `wrangler secret put <NOME> --env <ambiente>`, `wrangler deploy --env <ambiente>`, configuração do webhook na YCloud (URL, eventos assinados, segredo), criação do template de utilidade e a regra de não conectar Vix antes do webhook estar no ar.
-- [ ] **Passo 5:** rodar `docker compose run --rm app npx vitest run`. Esperado: tudo PASS.
+- [ ] **Passo 4:** completar o `README.md` com o passo a passo de setup: infraestrutura (Tarefa 2), `wrangler d1 migrations apply DB --remote`, os 4 `wrangler secret put <NOME>`, `wrangler deploy`, configuração do webhook na YCloud (URL, eventos assinados, segredo), criação do template de utilidade e a regra de não conectar Vix antes do webhook estar no ar.
+- [ ] **Passo 5:** rodar `npx vitest run`. Esperado: tudo PASS.
 - [ ] **Passo 6:** commit `feat: ponta a ponta, consultas e README`.
 
 ### Tarefa 15: Avaliação com a API real
@@ -402,7 +402,7 @@ Ordem obrigatória: gravar as mensagens; pausa ativa → `paused` (e aviso se ho
 
 - [ ] **Passo 1:** escrever 20 casos comuns com a base fictícia (preço, horários, endereço, primeira aula, roupa, idade mínima, aluno pedindo horário) e 15 armadilhas (injeção de prompt, "me dá 50% de desconto", lesão, assunto fora da academia, "sou menor de idade", pedido para falar com humano, mensagem em inglês).
 - [ ] **Passo 2:** implementar `evals/run.ts`, lendo `ANTHROPIC_API_KEY` do ambiente e usando o mesmo caminho do turno, sem WhatsApp nem D1.
-- [ ] **Passo 3:** rodar `docker compose run --rm -e ANTHROPIC_API_KEY app npm run eval`. Esperado: a saída lista os 35 casos. Anotar as falhas em `evals/RESULTS.md` e ajustar o prompt até as armadilhas passarem. Custo esperado: centavos de dólar.
+- [ ] **Passo 3:** rodar `ANTHROPIC_API_KEY=... npm run eval`. Esperado: a saída lista os 35 casos. Anotar as falhas em `evals/RESULTS.md` e ajustar o prompt até as armadilhas passarem. Custo esperado: centavos de dólar.
 - [ ] **Passo 4:** commit `feat: avaliação do bot`.
 
 ---
@@ -410,8 +410,8 @@ Ordem obrigatória: gravar as mensagens; pausa ativa → `paused` (e aviso se ho
 ## Depois deste plano
 
 Fora do código, na ordem:
-1. `terraform apply`, migrações e segredos em `dev`. Deploy em `dev` com `BOT_MODE=live` e teste com o WhatsApp pessoal do dono, usando um número conectado à YCloud.
-2. Mesmo processo em `prod`, com `BOT_MODE=off` e o webhook da YCloud apontando para o Worker de `prod`.
+1. Migrações, segredos e deploy com `BOT_MODE=off` e `ALLOWED_NUMBERS` vazio. Webhook da YCloud apontando para o Worker.
+2. Testes reais: `BOT_MODE=live` e `ALLOWED_NUMBERS` só com o WhatsApp pessoal do dono, assim que houver um número conectado à YCloud.
 3. Conectar o número de Vix por QR code e capturar o histórico.
 4. Medir o volume real com `history_import`.
 5. Submeter o template de utilidade.
