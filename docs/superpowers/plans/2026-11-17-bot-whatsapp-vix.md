@@ -47,7 +47,6 @@ Situações que a spec implica e que mais podem dar errado, cada uma com teste n
 | `src/index.ts` | Handlers `fetch` e `scheduled`, exporta o Durable Object |
 | `src/types.ts` | Tipos compartilhados (`Env`, `Config`, `BotEvent`, `Deps`...) |
 | `src/config/config.ts` | Lê e valida vars e segredos |
-| `src/config/hours.ts` | Horário comercial e próxima abertura |
 | `src/copy.ts` | Textos fixos enviados ao lead e ao professor |
 | `src/store/*.ts` | Acesso ao D1, um arquivo por tabela |
 | `src/brain/facts.ts` | Carrega `facts.yaml` e preenche placeholders |
@@ -108,24 +107,24 @@ Criada em 2026-11-17 seguindo o padrão de `causaganha-iac/terraform/application
 - [ ] **Passo 1 (dono):** seguir `iac/terraform/README.md`: bootstrap, token S3 do R2, `backend.hcl`, `apply` nos dois workspaces.
 - [ ] **Passo 2:** copiar os dois `d1_database_id` para o `wrangler.toml` e fazer commit `chore: ids dos bancos D1`.
 
-### Tarefa 3: Configuração e horário comercial
+### Tarefa 3: Configuração
+
+O bot funciona 24 horas: não há horário comercial (decisão do dono, 2026-11-23).
 
 **Arquivos:**
-- Criar: `src/config/config.ts`, `src/config/hours.ts`
-- Teste: `test/config.test.ts`, `test/hours.test.ts`
+- Criar: `src/config/config.ts`
+- Modificar: `wrangler.toml` (remover `BUSINESS_HOURS`) e `src/worker-configuration.d.ts` (regerar com `npm run types`)
+- Teste: `test/config.test.ts`
 
 **Interfaces:**
-- Consome: `Env` (Tarefa 1).
-- Produz: `type BotMode = "off" | "shadow" | "live"`, `interface Config` (vars já convertidas em número, `professorNumbers: string[]`, `allowedNumbers: string[]` (vazio = todos), `hours: WeeklyHours`) e `isAllowed(config: Config, waId: string): boolean` e `loadConfig(env: Env): Config`, que lança `Error` com o nome da variável inválida ou ausente.
-- Produz: `parseHours(spec: string): WeeklyHours`, `isOpen(at: Date, hours: WeeklyHours, tz: string): boolean`, `nextOpening(at: Date, hours: WeeklyHours, tz: string): Date` e `businessMinutesBetween(a: Date, b: Date, hours: WeeklyHours, tz: string): number`.
+- Consome: `Env` global gerado pelo `wrangler types` (Tarefa 1).
+- Produz: `type BotMode = "off" | "shadow" | "live"`, `interface Config` (`botMode`, `allowedNumbers: string[]` só dígitos e vazio = todos, `professorNumbers: string[]` só dígitos, `businessPhone`, `timezone`, `humanPauseHours`, `maxBotRepliesPerDay`, `debounceMinMs`, `debounceMaxMs`, `alertCooldownMin`, `realertAfterMin`, `followupAfterHours`, `templateAlertName`, `retentionDays`), `loadConfig(env: Env): Config`, que lança `Error` com o nome da variável inválida, e `isAllowed(config: Config, waId: string): boolean`.
 
-- [ ] **Passo 1: testes que falham.**
-  - `loadConfig` com `PROFESSOR_NUMBERS = "+5527999990001, +5527999990002"` → `professorNumbers` com 2 itens sem espaço. `BOT_MODE = "xpto"` → lança erro contendo `BOT_MODE`. `HUMAN_PAUSE_HOURS = "abc"` → lança erro. `ALLOWED_NUMBERS = ""` → `isAllowed` verdadeiro para qualquer número. `ALLOWED_NUMBERS = "+5527999990001"` → verdadeiro para `5527999990001` e falso para `5527999990002` (comparar só os dígitos).
-  - `parseHours("seg-sex 06:00-22:00; sab 08:00-12:00")`: `isOpen` às 07:00 de terça em São Paulo → `true`, às 23:00 de terça → `false`, às 10:00 de domingo → `false`. `nextOpening` no sábado às 13:00 → segunda às 06:00 (São Paulo). `businessMinutesBetween` de sexta 21:00 a segunda 07:00 → `120`.
-- [ ] **Passo 2:** rodar `npx vitest run test/config.test.ts test/hours.test.ts`. Esperado: FAIL.
-- [ ] **Passo 3:** implementar. Converter horários com `Intl.DateTimeFormat` no fuso `tz`, sem biblioteca de datas.
-- [ ] **Passo 4:** rodar. Esperado: PASS.
-- [ ] **Passo 5:** commit `feat: configuração e horário comercial`.
+- [ ] **Passo 1: testes que falham.** `loadConfig` com `PROFESSOR_NUMBERS = "+5527999990001, +5527999990002"` → `professorNumbers` igual a `["5527999990001", "5527999990002"]`. `BOT_MODE = "xpto"` → lança erro contendo `BOT_MODE`. `HUMAN_PAUSE_HOURS = "abc"` → lança erro contendo `HUMAN_PAUSE_HOURS`. `HUMAN_PAUSE_HOURS = "0"` → lança erro (precisa ser positivo). `ALLOWED_NUMBERS = ""` → `isAllowed` verdadeiro para qualquer número. `ALLOWED_NUMBERS = "+5527999990001"` → verdadeiro para `5527999990001` e para `+55 27 99999-0001`, falso para `5527999990002`. A configuração do `wrangler.toml` atual carrega sem erro.
+- [ ] **Passo 2:** rodar `npx vitest run test/config.test.ts`. Esperado: FAIL.
+- [ ] **Passo 3:** implementar e remover `BUSINESS_HOURS` do `wrangler.toml`, regerando os tipos.
+- [ ] **Passo 4:** rodar `npm test` e `npm run typecheck`. Esperado: PASS.
+- [ ] **Passo 5:** commit `feat: configuração`.
 
 ### Tarefa 4: Banco D1
 
@@ -189,7 +188,7 @@ Criada em 2026-11-17 seguindo o padrão de `causaganha-iac/terraform/application
 **Interfaces:**
 - Consome: `InboundMessage` de `src/types.ts` (`{ waId, wamid, type: "text" | "audio" | "image" | "video" | "document" | "sticker" | "reaction" | "other", text?: string, at: Date }`).
 - Produz: `prefilter(msg: InboundMessage): PrefilterResult`, com `PrefilterResult = { action: "pass"; text: string } | { action: "escalate"; reason: string } | { action: "optout" } | { action: "ignore" }`.
-- Produz: `src/copy.ts` com `COPY.escalateOpen`, `COPY.escalateClosed(next: string)`, `COPY.media`, `COPY.optout`, `COPY.aiError`, `COPY.disclosure(privacyUrl: string)` e `COPY.followup`.
+- Produz: `src/copy.ts` com `COPY.escalate`, `COPY.media`, `COPY.optout`, `COPY.aiError`, `COPY.disclosure(privacyUrl: string)` e `COPY.followup`.
 
 - [ ] **Passo 1: testes que falham.**
   - "Quero cancelar meu plano" → `escalate`. "tô com uma lesão no ombro" e "lesao" → `escalate`. "quero falar com um atendente" → `escalate`.
@@ -307,7 +306,7 @@ Ordem obrigatória: gravar as mensagens; pausa ativa → `paused` (e aviso se ho
 
 - [ ] **Passo 1: testes que falham**, com Claude e WhatsApp falsos.
   - "Quanto custa?" com o Claude devolvendo `"Custa {{preco.mensal}}"` → `replied` e texto enviado contendo `R$ 999` e o aviso de assistente virtual. Segunda resposta na mesma conversa → sem o aviso.
-  - Claude devolvendo `"Custa R$ 150"` → `escalated`, com `COPY.escalateOpen` enviado e o texto da IA não enviado.
+  - Claude devolvendo `"Custa R$ 150"` → `escalated`, com `COPY.escalate` enviado e o texto da IA não enviado.
   - `confidence: 0.5` → `escalated`.
   - Pausa ativa → `paused` e nenhum envio.
   - **Foco da revisão 2:** o eco chega (pausa gravada) enquanto o Claude falso responde → `paused` e nenhum envio.
@@ -316,7 +315,7 @@ Ordem obrigatória: gravar as mensagens; pausa ativa → `paused` (e aviso se ho
   - O histórico enviado ao Claude falso não contém o `waId`.
   - "PARAR" → `optout`, `COPY.optout` enviado e `contacts.opted_out = 1`.
   - Mesma `intent` devolvida em 2 turnos seguidos sem mudança de `stage` → `escalated` no segundo.
-  - Áudio → `escalated`, com `COPY.media` enviado no lugar de `COPY.escalateOpen`.
+  - Áudio → `escalated`, com `COPY.media` enviado no lugar de `COPY.escalate`.
 - [ ] **Passo 2:** rodar `npx vitest run test/turn.test.ts`. Esperado: FAIL.
 - [ ] **Passo 3:** implementar.
 - [ ] **Passo 4:** rodar. Esperado: PASS.
@@ -329,17 +328,16 @@ Ordem obrigatória: gravar as mensagens; pausa ativa → `paused` (e aviso se ho
 - Teste: `test/handoff.test.ts`
 
 **Interfaces:**
-- Consome: `Deps` (Tarefa 11), funções de pausa e tarefas (Tarefa 4) e `isOpen` e `nextOpening` (Tarefa 3).
-- Produz: `escalate(deps: Deps, waId: string, conversationId: number, reason: string, leadMessage?: string): Promise<void>`. Envia `leadMessage` se vier, senão `COPY.escalateOpen` ou `COPY.escalateClosed`, abre o handoff com pausa de `HUMAN_PAUSE_HOURS` e agenda a tarefa `alert`.
+- Consome: `Deps` (Tarefa 11) e funções de pausa e tarefas (Tarefa 4).
+- Produz: `escalate(deps: Deps, waId: string, conversationId: number, reason: string, leadMessage?: string): Promise<void>`. Envia `leadMessage` se vier, senão `COPY.escalate`, abre o handoff com pausa de `HUMAN_PAUSE_HOURS` e agenda a tarefa `alert`.
 - Produz: `onEcho(deps: Deps, waId: string, wamid: string, text: string | undefined, at: Date): Promise<void>`. Grava a mensagem como `human`, renova a pausa, resolve handoffs e cancela tarefas `alert` e `realert`.
-- Produz: `runAlerts(deps: Deps, tasks: Task[]): Promise<void>`. Agrupa por professor, respeita `ALERT_COOLDOWN_MIN`, envia `TEMPLATE_ALERT_NAME` com o número de conversas pendentes, adia para a próxima abertura se estiver fechado e agenda `realert` após `REALERT_AFTER_MIN` minutos comerciais.
+- Produz: `runAlerts(deps: Deps, tasks: Task[]): Promise<void>`. Agrupa por professor, respeita `ALERT_COOLDOWN_MIN`, envia `TEMPLATE_ALERT_NAME` com o número de conversas pendentes, e agenda `realert` após `REALERT_AFTER_MIN` minutos.
 
 - [ ] **Passo 1: testes que falham.**
-  - `escalate` às 10:00 de terça → `COPY.escalateOpen`, pausa até 22:00 e uma tarefa `alert`. Às 23:00 → `COPY.escalateClosed` com a próxima abertura.
+  - `escalate` → `COPY.escalate`, pausa de 12 h e uma tarefa `alert`.
   - `onEcho` → pausa renovada por mais 12 h a partir do eco, e tarefas `alert` e `realert` canceladas.
   - `runAlerts` com 3 tarefas do mesmo período e 2 professores → 2 envios de template, cada um com parâmetro `"3"`. Nova tarefa 5 minutos depois → nenhum envio, adiado pelo intervalo mínimo.
-  - Tarefa de aviso às 23:00 → reagendada para a abertura, sem envio.
-  - Handoff ainda aberto 120 minutos comerciais depois → `realert` enviado.
+  - Handoff ainda aberto 120 minutos depois → `realert` enviado.
 - [ ] **Passo 2:** rodar `npx vitest run test/handoff.test.ts`. Esperado: FAIL.
 - [ ] **Passo 3:** implementar.
 - [ ] **Passo 4:** rodar. Esperado: PASS.

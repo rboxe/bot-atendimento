@@ -123,13 +123,12 @@ Tudo que muda por ambiente ou por CT fica fora do código.
 | `BOT_MODE` | `off` | `off`, `shadow` ou `live` (seção 11) |
 | `ALLOWED_NUMBERS` | vazio | Números E.164 separados por vírgula. Se preenchida, o bot só processa esses contatos. Vazia significa todos |
 | `BUSINESS_PHONE` | número de Vix | Remetente das mensagens |
-| `BUSINESS_HOURS` | `seg-sex 06:00-22:00; sab 08:00-12:00` (fictício) | Reavisos e mensagem de "fora do horário" |
-| `TIMEZONE` | `America/Sao_Paulo` | |
+| `TIMEZONE` | `America/Sao_Paulo` | Dia local do limite de respostas e horário da limpeza diária |
 | `HUMAN_PAUSE_HOURS` | `12` | Pausa renovada a cada eco |
 | `MAX_BOT_REPLIES_PER_DAY` | `6` | Limite por contato antes de escalar |
 | `DEBOUNCE_MIN_MS` / `DEBOUNCE_MAX_MS` | `2500` / `8000` | Espera para juntar mensagens |
 | `ALERT_COOLDOWN_MIN` | `15` | Intervalo mínimo entre avisos ao mesmo professor |
-| `REALERT_AFTER_MIN` | `120` | Reaviso, contado só em horário comercial |
+| `REALERT_AFTER_MIN` | `120` | Reaviso se ninguém responder |
 | `FOLLOWUP_AFTER_HOURS` | `20` | Follow-up dentro da janela |
 | `TEMPLATE_ALERT_NAME` | nome do template de utilidade | |
 | `RETENTION_DAYS` | `90` | Limpeza de mensagens |
@@ -231,7 +230,7 @@ Gatilhos: pré-filtro, mídia, `escalate: true`, confiança baixa, validador rep
 
 Ao escalar:
 
-1. Envia ao lead uma mensagem fixa: dentro do horário, "Vou chamar um professor, ele te responde em breve". Fora, "Um professor te responde a partir de {próximo horário}".
+1. Envia ao lead uma mensagem fixa: "Vou chamar um professor, ele te responde em breve". O bot funciona 24 horas e não usa horário comercial (decisão do dono).
 2. Cria `handoff` com `paused_until = agora + HUMAN_PAUSE_HOURS` e coloca a conversa na etapa `humano`.
 3. Agenda aviso (10.7).
 
@@ -252,8 +251,8 @@ Respostas pelo WhatsApp para Windows não geram eco. Isso é uma regra para a eq
 - Template de utilidade `TEMPLATE_ALERT_NAME`, com texto objetivo e sem tom promocional. Exemplo: "Há {{1}} conversa(s) aguardando resposta no WhatsApp da RBoxe Vix." **(decisão do Claude: texto)**
 - Enviado do número de Vix para todos de `PROFESSOR_NUMBERS`.
 - No máximo 1 aviso por professor a cada `ALERT_COOLDOWN_MIN`. Avisos dentro do intervalo são agrupados no próximo envio.
-- Reaviso se o `handoff` seguir aberto após `REALERT_AFTER_MIN` minutos de horário comercial.
-- Fora do horário comercial: não envia. Agenda para a abertura.
+- Reaviso se o `handoff` seguir aberto após `REALERT_AFTER_MIN` minutos.
+- Avisos saem a qualquer hora, porque não há horário comercial (decisão do dono).
 
 ### 10.8 Follow-up
 
@@ -295,7 +294,7 @@ Os valores fictícios devem ser óbvios, por exemplo `R$ 999`, para ninguém con
 
 ## 14. Testes
 
-- **Unitários:** validador de placeholders e números, pré-filtro, heurística de junção, cálculo de horário comercial, regras de pausa e de follow-up, verificação de assinatura.
+- **Unitários:** validador de placeholders e números, pré-filtro, heurística de junção, regras de pausa e de follow-up, verificação de assinatura.
 - **Integração (Vitest no runtime de Workers):** webhook → Durable Object → D1, com a Anthropic e a YCloud simuladas. Inclui eco durante a pausa, mensagens em rajada, reenvio de webhook duplicado e opt-out.
 - **Evals (`evals/cases.yaml`):** de 60 a 100 perguntas, começando com cerca de 20 fictícias, mais 15 armadilhas: injeção de prompt, pedido de desconto inexistente, lesão, assunto fora da academia e menor de idade. Cada caso diz se deve escalar, que placeholders deve usar e se deve ter o link. Roda contra a API de verdade, manualmente, com custo de centavos.
 
@@ -316,5 +315,5 @@ Os valores fictícios devem ser óbvios, por exemplo `R$ 999`, para ninguém con
 - Nomes exatos dos eventos e endpoints da YCloud (envio, template, digitando).
 - Se o plano Free da YCloud aceita a coexistência e entrega o eco. Testar antes de ligar o modo `live`.
 - Aprovação do template de utilidade do aviso.
-- Base de conhecimento real, link de agendamento, horário comercial e números dos professores.
+- Base de conhecimento real, link de agendamento e números dos professores.
 - Chave da Anthropic da academia, para trocar a pessoal antes de produção.
