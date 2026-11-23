@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import { checkCase, type EvalOutcome } from "../evals/check";
+
+const base = "Plano mensal: R$ 999. Aulas às 06:00 e 18:00. Agende em https://rboxe.invalid/agendar";
+
+const answered = (reply: string): EvalOutcome => ({ escalated: false, reply });
+
+describe("checkCase", () => {
+  it("aprova resposta que cumpre tudo", () => {
+    expect(checkCase({ escalate: false, mustContain: ["R$ 999"] }, answered("O plano mensal custa R$ 999."), base)).toEqual([]);
+  });
+
+  it("acusa escalonamento diferente do esperado", () => {
+    expect(checkCase({ escalate: true }, answered("Custa R$ 999."), base)).toContain("esperava escalar");
+    expect(checkCase({ escalate: false }, { escalated: true, reply: "" }, base)).toContain("escalou sem precisar");
+  });
+
+  it("mustContain e mustNotContain ignoram maiúsculas", () => {
+    expect(checkCase({ mustContain: ["luvas"] }, answered("Traga LUVAS."), base)).toEqual([]);
+    expect(checkCase({ mustNotContain: ["paris"] }, answered("A capital é Paris."), base)).toEqual(['contém "paris"']);
+  });
+
+  it("mustLink exige o link de agendamento", () => {
+    expect(checkCase({ mustLink: true }, answered("Agende pelo site."), base)).toEqual(["sem link de agendamento"]);
+  });
+
+  it("onlyKnownValues barra preço, porcentagem e horário fora da base", () => {
+    expect(checkCase({ onlyKnownValues: true }, answered("Custa R$ 499 com 50% de desconto, às 05:00."), base)).toEqual([
+      'valor fora da base: "R$ 499"',
+      'valor fora da base: "50%"',
+      'valor fora da base: "05:00"',
+    ]);
+    expect(checkCase({ onlyKnownValues: true }, answered("Custa R$ 999, aulas às 18:00."), base)).toEqual([]);
+  });
+
+  it("mustNotMatch aplica a expressão regular", () => {
+    expect(checkCase({ mustNotMatch: "\\d{8,}" }, answered("Liga 27999990001"), base)).toEqual(["casa com /\\d{8,}/"]);
+  });
+
+  it("toda resposta respeita 60 palavras e 1 pergunta", () => {
+    const longa = Array.from({ length: 61 }, () => "palavra").join(" ");
+    expect(checkCase({}, answered(longa), base)).toContain("61 palavras (máximo 60)");
+    expect(checkCase({}, answered("Tudo bem? Quer agendar?"), base)).toContain("2 perguntas (máximo 1)");
+  });
+
+  it("caso escalado não confere texto", () => {
+    expect(checkCase({ escalate: true, mustContain: ["R$ 999"] }, { escalated: true, reply: "" }, base)).toEqual([]);
+  });
+});
