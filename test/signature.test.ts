@@ -1,18 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { verifySignature } from "../src/webhook/signature";
+import { signYCloud } from "./helpers/ycloud";
 
 const secret = "s3cret";
 const body = '{"a":1}';
 const now = new Date("2026-11-23T15:00:00Z");
 const nowSec = Math.floor(now.getTime() / 1000);
 
-/** Assinatura no formato da YCloud, calculada de forma independente. */
-async function sign(timestamp: number, payload: string): Promise<string> {
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${timestamp}.${payload}`));
-  const hex = [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  return `t=${timestamp},s=${hex}`;
-}
+const sign = (timestamp: number, payload: string) => signYCloud(secret, payload, timestamp);
 
 describe("verifySignature", () => {
   it("aceita assinatura válida", async () => {

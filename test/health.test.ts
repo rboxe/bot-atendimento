@@ -14,3 +14,11 @@ describe("rotas básicas", () => {
     await response.text();
   });
 });
+
+describe("rota do webhook", () => {
+  it("POST /webhook/ycloud sem assinatura responde 401", async () => {
+    const response = await exports.default.fetch("https://x/webhook/ycloud", { method: "POST", body: "{}" });
+    expect(response.status).toBe(401);
+    await response.text();
+  });
+});

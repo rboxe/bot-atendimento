@@ -53,6 +53,9 @@ export type InboundType = "text" | "audio" | "image" | "video" | "document" | "s
 export interface InboundMessage {
   waId: string;
   wamid: string;
+  /** Id YCloud da mensagem recebida, usado para mostrar "digitando". */
+  ycloudId?: string;
+  contactName?: string;
   type: InboundType;
   text?: string;
   at: Date;
