@@ -9,7 +9,7 @@ import type { Task } from "../types";
 const MIN_MS = 60_000;
 const HOUR_MS = 60 * MIN_MS;
 
-/** Passa a conversa para o professor: avisa o lead, pausa o bot e agenda o aviso aos professores. */
+/** Passa a conversa para o professor: avisa o lead, pausa o bot por ESCALATION_PAUSE_HOURS e agenda o aviso. */
 export async function escalate(deps: Deps, waId: string, conversationId: number, reason: string, leadMessage?: string): Promise<void> {
   const now = deps.now();
   const text = leadMessage ?? COPY.escalate;
@@ -24,7 +24,7 @@ export async function escalate(deps: Deps, waId: string, conversationId: number,
     meta: { escalation: reason, ...(result.sent ? {} : { shadow: true }) },
   });
 
-  const handoffId = await openHandoff(deps.db, conversationId, waId, reason, new Date(now.getTime() + deps.config.humanPauseHours * HOUR_MS), now);
+  const handoffId = await openHandoff(deps.db, conversationId, waId, reason, new Date(now.getTime() + deps.config.escalationPauseHours * HOUR_MS), now);
   await setStage(deps.db, conversationId, "humano");
   await cancelTasks(deps.db, waId, "followup");
   await scheduleTask(deps.db, { kind: "alert", waId, dueAt: now, payload: { handoffId } }, now);

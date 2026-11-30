@@ -21,14 +21,14 @@ async function newLead(waId: string, now: Date) {
 beforeEach(clearDb);
 
 describe("escalate", () => {
-  it("avisa o lead, pausa por 12 h e agenda um aviso", async () => {
+  it("avisa o lead, pausa por 2 h e agenda um aviso", async () => {
     const clock = { now: t0 };
     const { deps, sent } = makeDeps(clock);
     const conv = await newLead("5527911110001", t0);
     await escalate(deps, "5527911110001", conv.id, "pre_filtro");
 
     expect(sent).toEqual([{ kind: "text", to: "5527911110001", body: COPY.escalate }]);
-    expect((await activePause(env.DB, "5527911110001", at(HOUR)))?.getTime()).toBe(at(12 * HOUR).getTime());
+    expect((await activePause(env.DB, "5527911110001", at(HOUR)))?.getTime()).toBe(at(2 * HOUR).getTime());
     const tasks = await dueTasks(env.DB, at(1), 10);
     expect(tasks.map((t) => t.kind)).toEqual(["alert"]);
   });

@@ -10,7 +10,10 @@ export interface Config {
   professorNumbers: string[];
   businessPhone: string;
   timezone: string;
+  /** Pausa renovada a cada resposta do professor pelo app. */
   humanPauseHours: number;
+  /** Pausa quando o próprio bot passa a conversa para o professor. */
+  escalationPauseHours: number;
   maxBotRepliesPerDay: number;
   debounceMinMs: number;
   debounceMaxMs: number;
@@ -30,6 +33,7 @@ export function loadConfig(env: Env): Config {
     businessPhone: digitsOnly(env.BUSINESS_PHONE ?? ""),
     timezone: requireText("TIMEZONE", env.TIMEZONE),
     humanPauseHours: positiveNumber("HUMAN_PAUSE_HOURS", env.HUMAN_PAUSE_HOURS),
+    escalationPauseHours: positiveNumber("ESCALATION_PAUSE_HOURS", env.ESCALATION_PAUSE_HOURS),
     maxBotRepliesPerDay: positiveNumber("MAX_BOT_REPLIES_PER_DAY", env.MAX_BOT_REPLIES_PER_DAY),
     debounceMinMs: positiveNumber("DEBOUNCE_MIN_MS", env.DEBOUNCE_MIN_MS),
     debounceMaxMs: positiveNumber("DEBOUNCE_MAX_MS", env.DEBOUNCE_MAX_MS),
