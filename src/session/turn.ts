@@ -12,7 +12,7 @@ import { insertMessage, recentMessages } from "../store/messages";
 import { cancelTasks } from "../store/tasks";
 import type { InboundMessage, Stage } from "../types";
 
-export type TurnOutcome = "replied" | "escalated" | "paused" | "optout" | "ignored" | "limit";
+export type TurnOutcome = "replied" | "escalated" | "paused" | "optout" | "ignored" | "limit" | "off";
 
 const CLAUDE_TIMEOUT_MS = 8_000;
 const MIN_CONFIDENCE = 0.6;
@@ -62,6 +62,9 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
     if (inserted) fresh.push(m);
   }
   if (fresh.length === 0) return "ignored";
+
+  // BOT_MODE=off: só grava o que chegou. Nada de IA, resposta ou aviso.
+  if (deps.config.botMode === "off") return "off";
 
   if (await activePause(deps.db, waId, now)) return "paused";
 

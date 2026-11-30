@@ -105,10 +105,20 @@ describe("handleTurn", () => {
 
   it("em shadow grava a resposta marcada e não envia nada", async () => {
     const { claude } = claudeReturning([reply()]);
-    const { deps } = makeDeps({ now: t0 }, { claude, sent: false });
+    const { deps } = makeDeps({ now: t0 }, { claude, sent: false, vars: { BOT_MODE: "shadow" } });
     expect(await handleTurn(deps, "5527911140006", [msg("5527911140006", "Quanto custa?")])).toBe("replied");
     const row = await env.DB.prepare("SELECT meta FROM messages WHERE direction = 'bot'").first<{ meta: string }>();
     expect(JSON.parse(row!.meta).shadow).toBe(true);
+  });
+
+  it("em off grava a mensagem recebida e não chama o Claude", async () => {
+    const { claude, requests } = claudeReturning([reply()]);
+    const { deps, sent } = makeDeps({ now: t0 }, { claude, vars: { BOT_MODE: "off" } });
+    expect(await handleTurn(deps, "5527911140015", [msg("5527911140015", "Quanto custa?")])).toBe("off");
+    expect(requests).toEqual([]);
+    expect(sent).toEqual([]);
+    const rows = await env.DB.prepare("SELECT direction FROM messages").all<{ direction: string }>();
+    expect(rows.results.map((r) => r.direction)).toEqual(["in"]);
   });
 
   it("não envia o telefone do contato ao Claude", async () => {

@@ -78,7 +78,7 @@ describe("ponta a ponta", () => {
   });
 
   it("depois do eco do professor, o bot não responde a próxima mensagem", async () => {
-    await webhook(echoEvent("e2e_2a", "+5527944440002", "Oi, aqui é o professor"));
+    await webhook(echoEvent("e2e_2a", "+5527944440002", "Oi, aqui é o professor", new Date().toISOString()));
     await webhook(inboundEvent("e2e_2b", "+5527944440002", "quanto custa?"));
     await runTurnNow("5527944440002");
 

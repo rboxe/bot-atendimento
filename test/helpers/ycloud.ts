@@ -25,11 +25,11 @@ export const inboundEvent = (id: string, from: string, text: string, wamid = `wa
   },
 });
 
-export const echoEvent = (id: string, to: string, text: string) => ({
+export const echoEvent = (id: string, to: string, text: string, at = "2026-11-23T15:01:00.000Z") => ({
   id,
   type: "whatsapp.smb.message.echoes",
   apiVersion: "v2",
-  createTime: "2026-11-23T15:01:00.000Z",
+  createTime: at,
   whatsappMessage: {
     id: `out_${id}`,
     wamid: `wamid.${id}`,
@@ -38,7 +38,7 @@ export const echoEvent = (id: string, to: string, text: string) => ({
     type: "text",
     text: { body: text },
     status: "sent",
-    sendTime: "2026-11-23T15:01:00.000Z",
+    sendTime: at,
   },
 });
 

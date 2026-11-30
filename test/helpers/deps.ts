@@ -22,7 +22,7 @@ export function makeDeps(clock: { now: Date }, options: { claude?: ClaudeLike; v
     options.sent === false ? { wamid: `shadow-${sent.length}`, sent: false } : { wamid: `wamid.out${sent.length}`, sent: true };
   const deps: Deps = {
     db: env.DB,
-    config: loadConfig({ ...env, PROFESSOR_NUMBERS: PROFESSORS, ALLOWED_NUMBERS: "", ...options.vars } as unknown as Env),
+    config: loadConfig({ ...env, BOT_MODE: "live", PROFESSOR_NUMBERS: PROFESSORS, ALLOWED_NUMBERS: "", ...options.vars } as unknown as Env),
     outbox: {
       sendText: async (to, body) => (sent.push({ kind: "text", to, body }), result()),
       sendTemplate: async (to, body, params) => (sent.push({ kind: "template", to, body, params }), result()),
