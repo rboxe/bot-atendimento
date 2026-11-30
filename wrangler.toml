@@ -30,9 +30,9 @@ crons = ["*/5 * * * *"]
 enabled = true
 
 [vars]
-BOT_MODE = "off"
+BOT_MODE = "live"
 ALLOWED_NUMBERS = "+5527998833460"
-BUSINESS_PHONE = ""
+BUSINESS_PHONE = "+5527999154945"
 TIMEZONE = "America/Sao_Paulo"
 HUMAN_PAUSE_HOURS = "12"
 MAX_BOT_REPLIES_PER_DAY = "6"
