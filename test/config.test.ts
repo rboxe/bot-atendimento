@@ -10,8 +10,7 @@ describe("loadConfig", () => {
   it("carrega a configuração atual do wrangler.toml", () => {
     const config = loadConfig(env);
     expect(config.botMode).toBe("off");
-    expect(config.humanPauseHours).toBe(12);
-    expect(config.escalationPauseHours).toBe(2);
+    expect(config.humanPauseHours).toBe(2);
     expect(config.debounceMinMs).toBe(45_000);
     expect(config.debounceMaxMs).toBe(45_000);
     expect(config.maxBotRepliesPerDay).toBe(6);

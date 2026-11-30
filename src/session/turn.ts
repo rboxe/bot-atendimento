@@ -114,9 +114,8 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
   report.outputTokens = answer.usage.output_tokens;
   report.cacheReadTokens = answer.usage.cache_read_input_tokens ?? 0;
   const stage: Stage = STAGES.includes(brain.stage as Stage) ? (brain.stage as Stage) : conversation.stage;
-  const repeated = conversation.lastIntent === brain.intent && conversation.stage === stage;
-  if (brain.escalate || brain.confidence < MIN_CONFIDENCE || repeated) {
-    const reason = brain.escalate ? `ia: ${brain.escalate_reason || "pediu professor"}` : repeated ? "intencao_repetida" : "confianca_baixa";
+  if (brain.escalate || brain.confidence < MIN_CONFIDENCE) {
+    const reason = brain.escalate ? `ia: ${brain.escalate_reason || "pediu professor"}` : "confianca_baixa";
     report.reason = reason;
     await escalate(deps, waId, conversation.id, reason);
     return "escalated";

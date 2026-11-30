@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { currentConversation, bumpBotReplies } from "../src/store/conversations";
 import { insertMessage, recentMessages } from "../src/store/messages";
-import { activePause, openHandoff, renewPause, resolveHandoffs } from "../src/store/handoffs";
+import { activePause, hasOpenHandoff, openHandoff, renewPause, resolveHandoffs } from "../src/store/handoffs";
 import { cancelTasks, dueTasks, finishTask, scheduleTask } from "../src/store/tasks";
 import { recordEvent } from "../src/store/events";
 import { setOptOut, upsertContact } from "../src/store/contacts";
@@ -67,12 +67,13 @@ describe("pausas", () => {
     expect(await activePause(env.DB, "5527900000005", at(13 * HOUR))).toBeNull();
   });
 
-  it("openHandoff pausa o contato e resolveHandoffs fecha os abertos", async () => {
+  it("openHandoff não pausa o contato e resolveHandoffs fecha os abertos", async () => {
     const conv = await currentConversation(env.DB, "5527900000006", t0);
     await upsertContact(env.DB, "5527900000006", t0);
-    const id = await openHandoff(env.DB, conv.id, "5527900000006", "pre_filtro", at(12 * HOUR), t0);
+    const id = await openHandoff(env.DB, conv.id, "5527900000006", "pre_filtro", t0);
     expect(id).toBeGreaterThan(0);
-    expect(await activePause(env.DB, "5527900000006", at(HOUR))).not.toBeNull();
+    expect(await activePause(env.DB, "5527900000006", at(HOUR))).toBeNull();
+    expect(await hasOpenHandoff(env.DB, "5527900000006")).toBe(true);
     expect(await resolveHandoffs(env.DB, "5527900000006", at(2 * HOUR))).toBe(1);
     expect(await resolveHandoffs(env.DB, "5527900000006", at(3 * HOUR))).toBe(0);
   });

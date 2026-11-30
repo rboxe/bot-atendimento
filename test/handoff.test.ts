@@ -21,16 +21,25 @@ async function newLead(waId: string, now: Date) {
 beforeEach(clearDb);
 
 describe("escalate", () => {
-  it("avisa o lead, pausa por 2 h e agenda um aviso", async () => {
+  it("avisa o lead, agenda um aviso e não pausa o bot", async () => {
     const clock = { now: t0 };
     const { deps, sent } = makeDeps(clock);
     const conv = await newLead("5527911110001", t0);
     await escalate(deps, "5527911110001", conv.id, "pre_filtro");
 
     expect(sent).toEqual([{ kind: "text", to: "5527911110001", body: COPY.escalate }]);
-    expect((await activePause(env.DB, "5527911110001", at(HOUR)))?.getTime()).toBe(at(2 * HOUR).getTime());
+    expect(await activePause(env.DB, "5527911110001", at(1))).toBeNull();
     const tasks = await dueTasks(env.DB, at(1), 10);
     expect(tasks.map((t) => t.kind)).toEqual(["alert"]);
+  });
+
+  it("com escalação aberta, não repete a mensagem nem agenda outro aviso", async () => {
+    const { deps, sent } = makeDeps({ now: t0 });
+    const conv = await newLead("5527911110005", t0);
+    await escalate(deps, "5527911110005", conv.id, "pre_filtro");
+    await escalate(deps, "5527911110005", conv.id, "pre_filtro");
+    expect(sent).toHaveLength(1);
+    expect(await dueTasks(env.DB, at(1), 10)).toHaveLength(1);
   });
 
   it("usa a mensagem do lead quando informada", async () => {
@@ -42,7 +51,7 @@ describe("escalate", () => {
 });
 
 describe("onEcho", () => {
-  it("renova a pausa a partir do eco e cancela avisos pendentes", async () => {
+  it("pausa 2 h a partir do eco e cancela avisos pendentes", async () => {
     const { deps } = makeDeps({ now: t0 });
     const conv = await newLead("5527911110003", t0);
     await escalate(deps, "5527911110003", conv.id, "pre_filtro");
@@ -50,7 +59,7 @@ describe("onEcho", () => {
 
     await onEcho(deps, "5527911110003", "wamid.echo1", "oi, sou o professor", at(HOUR));
 
-    expect((await activePause(env.DB, "5527911110003", at(12 * HOUR)))?.getTime()).toBe(at(13 * HOUR).getTime());
+    expect((await activePause(env.DB, "5527911110003", at(2 * HOUR)))?.getTime()).toBe(at(3 * HOUR).getTime());
     expect(await dueTasks(env.DB, at(24 * HOUR), 10)).toEqual([]);
     const human = await env.DB.prepare("SELECT COUNT(*) AS n FROM messages WHERE direction = 'human'").first<{ n: number }>();
     expect(human?.n).toBe(1);

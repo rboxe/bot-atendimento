@@ -1,21 +1,17 @@
-/** Abre um handoff e pausa o contato até `pausedUntil`. Devolve o id do handoff. */
-export async function openHandoff(
-  db: D1Database,
-  conversationId: number,
-  waId: string,
-  reason: string,
-  pausedUntil: Date,
-  createdAt: Date,
-): Promise<number> {
-  const [insert] = await db.batch<{ id: number }>([
-    db
-      .prepare("INSERT INTO handoffs (conversation_id, wa_id, reason, created_at, paused_until) VALUES (?, ?, ?, ?, ?) RETURNING id")
-      .bind(conversationId, waId, reason, createdAt.getTime(), pausedUntil.getTime()),
-    db.prepare("UPDATE contacts SET paused_until = ? WHERE wa_id = ?").bind(pausedUntil.getTime(), waId),
-  ]);
-  const id = insert?.results[0]?.id;
-  if (id === undefined) throw new Error(`openHandoff não devolveu id para ${waId}`);
-  return id;
+/** Abre um handoff (conversa passada ao professor). Não pausa o bot: só o eco do professor pausa. */
+export async function openHandoff(db: D1Database, conversationId: number, waId: string, reason: string, createdAt: Date): Promise<number> {
+  const row = await db
+    .prepare("INSERT INTO handoffs (conversation_id, wa_id, reason, created_at, paused_until) VALUES (?1, ?2, ?3, ?4, ?4) RETURNING id")
+    .bind(conversationId, waId, reason, createdAt.getTime())
+    .first<{ id: number }>();
+  if (!row) throw new Error(`openHandoff não devolveu id para ${waId}`);
+  return row.id;
+}
+
+/** Há handoff do contato esperando resposta do professor? */
+export async function hasOpenHandoff(db: D1Database, waId: string): Promise<boolean> {
+  const row = await db.prepare("SELECT 1 AS x FROM handoffs WHERE wa_id = ? AND resolved_at IS NULL LIMIT 1").bind(waId).first();
+  return row !== null;
 }
 
 /** Define a pausa do contato até `until` (usado a cada eco do professor). Cria o contato se preciso. */

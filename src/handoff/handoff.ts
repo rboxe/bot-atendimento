@@ -1,7 +1,7 @@
 import { COPY } from "../copy";
 import type { Deps } from "../deps";
 import { currentConversation, setStage } from "../store/conversations";
-import { isHandoffOpen, lastAlertAt, markAlerted, openHandoff, openHandoffs, renewPause, resolveHandoffs } from "../store/handoffs";
+import { hasOpenHandoff, isHandoffOpen, lastAlertAt, markAlerted, openHandoff, openHandoffs, renewPause, resolveHandoffs } from "../store/handoffs";
 import { insertMessage } from "../store/messages";
 import { cancelTasks, finishTask, rescheduleTask, scheduleTask } from "../store/tasks";
 import type { Task } from "../types";
@@ -9,8 +9,13 @@ import type { Task } from "../types";
 const MIN_MS = 60_000;
 const HOUR_MS = 60 * MIN_MS;
 
-/** Passa a conversa para o professor: avisa o lead, pausa o bot por ESCALATION_PAUSE_HOURS e agenda o aviso. */
-export async function escalate(deps: Deps, waId: string, conversationId: number, reason: string, leadMessage?: string): Promise<void> {
+/**
+ * Passa a conversa para o professor: avisa o lead e agenda o aviso aos professores. Não pausa o bot.
+ * Se já há escalação aberta para o contato, não repete a mensagem nem o aviso. Devolve se escalou agora.
+ */
+export async function escalate(deps: Deps, waId: string, conversationId: number, reason: string, leadMessage?: string): Promise<boolean> {
+  if (await hasOpenHandoff(deps.db, waId)) return false;
+
   const now = deps.now();
   const text = leadMessage ?? COPY.escalate;
   const result = await deps.outbox.sendText(waId, text);
@@ -24,10 +29,11 @@ export async function escalate(deps: Deps, waId: string, conversationId: number,
     meta: { escalation: reason, ...(result.sent ? {} : { shadow: true }) },
   });
 
-  const handoffId = await openHandoff(deps.db, conversationId, waId, reason, new Date(now.getTime() + deps.config.escalationPauseHours * HOUR_MS), now);
+  const handoffId = await openHandoff(deps.db, conversationId, waId, reason, now);
   await setStage(deps.db, conversationId, "humano");
   await cancelTasks(deps.db, waId, "followup");
   await scheduleTask(deps.db, { kind: "alert", waId, dueAt: now, payload: { handoffId } }, now);
+  return true;
 }
 
 /** Professor respondeu pelo app: grava, renova a pausa e encerra os avisos pendentes. */

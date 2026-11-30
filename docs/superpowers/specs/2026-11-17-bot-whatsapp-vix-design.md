@@ -123,9 +123,9 @@ Tudo que muda por ambiente ou por CT fica fora do código.
 | `ALLOWED_NUMBERS` | vazio | Números E.164 separados por vírgula. Se preenchida, o bot só processa esses contatos. Vazia significa todos |
 | `BUSINESS_PHONE` | número de Vix | Remetente das mensagens |
 | `TIMEZONE` | `America/Sao_Paulo` | Dia local do limite de respostas e horário da limpeza diária |
-| `HUMAN_PAUSE_HOURS` | `12` | Pausa renovada a cada eco |
+| `HUMAN_PAUSE_HOURS` | `2` | Pausa renovada a cada resposta do professor pelo app (eco) |
 | `MAX_BOT_REPLIES_PER_DAY` | `6` | Limite por contato antes de escalar |
-| `DEBOUNCE_MIN_MS` / `DEBOUNCE_MAX_MS` | `2500` / `8000` | Espera para juntar mensagens |
+| `DEBOUNCE_MIN_MS` / `DEBOUNCE_MAX_MS` | `45000` / `45000` | Espera para juntar mensagens (45 s, decisão do dono em 2026-11-30) |
 | `ALERT_COOLDOWN_MIN` | `15` | Intervalo mínimo entre avisos ao mesmo professor |
 | `REALERT_AFTER_MIN` | `120` | Reaviso se ninguém responder |
 | `FOLLOWUP_AFTER_HOURS` | `20` | Follow-up dentro da janela |
@@ -223,12 +223,13 @@ Nesta versão não há placeholders nem validador por código (decisão do dono,
 
 ### 10.5 Escalonamento
 
-Gatilhos: pré-filtro, mídia, `escalate: true`, confiança baixa, erro da IA, recusa, limite diário, e a mesma intenção repetida 2 vezes sem avanço de etapa.
+Gatilhos: pré-filtro, mídia, `escalate: true`, confiança baixa, erro da IA, recusa e limite diário. A regra de intenção repetida foi removida (decisão do dono, 2026-11-30).
 
 Ao escalar:
 
 1. Envia ao lead uma mensagem fixa: "Vou chamar um professor, ele te responde em breve". O bot funciona 24 horas e não usa horário comercial (decisão do dono).
-2. Cria `handoff` com `paused_until = agora + HUMAN_PAUSE_HOURS` e coloca a conversa na etapa `humano`.
+2. Cria o `handoff` e coloca a conversa na etapa `humano`. **O bot não pausa**: continua respondendo outras dúvidas enquanto o professor não assume (decisão do dono, 2026-11-30).
+4. Se já há handoff aberto para o contato, não repete a mensagem fixa nem agenda outro aviso.
 3. Agenda aviso (10.7).
 
 ### 10.6 Professor assumiu (eco)

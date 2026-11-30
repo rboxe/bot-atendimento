@@ -137,11 +137,26 @@ describe("handleTurn", () => {
     expect(requests).toEqual([]);
   });
 
-  it("mesma intenção duas vezes sem avançar a etapa escala na segunda", async () => {
+  it("mesma intenção duas vezes seguidas continua respondendo", async () => {
     const { claude } = claudeReturning([reply(), reply()]);
     const { deps } = makeDeps({ now: t0 }, { claude });
     expect(await handleTurn(deps, "5527911140009", [msg("5527911140009", "Quanto custa?")])).toBe("replied");
-    expect(await handleTurn(deps, "5527911140009", [msg("5527911140009", "Mas quanto custa mesmo?")])).toBe("escalated");
+    expect(await handleTurn(deps, "5527911140009", [msg("5527911140009", "Mas quanto custa mesmo?")])).toBe("replied");
+  });
+
+  it("depois de escalar, continua respondendo outras dúvidas", async () => {
+    const { claude } = claudeReturning([reply({ intent: "horario", reply: "As aulas são às 18:00." })]);
+    const { deps, sent } = makeDeps({ now: t0 }, { claude });
+    expect(await handleTurn(deps, "5527911140016", [msg("5527911140016", "Estou com dor no joelho")])).toBe("escalated");
+    expect(await handleTurn(deps, "5527911140016", [msg("5527911140016", "E qual o horário da noite?")])).toBe("replied");
+    expect(sent.map((s) => s.body)).toEqual([COPY.escalate, expect.stringContaining("As aulas são às 18:00.")]);
+  });
+
+  it("insistir no tema já escalado não repete a mensagem de escalonamento", async () => {
+    const { deps, sent } = makeDeps({ now: t0 }, { claude: claudeReturning([]).claude });
+    await handleTurn(deps, "5527911140017", [msg("5527911140017", "Estou com dor no joelho")]);
+    await handleTurn(deps, "5527911140017", [msg("5527911140017", "E aí, posso treinar com essa dor?")]);
+    expect(sent.map((s) => s.body)).toEqual([COPY.escalate]);
   });
 
   it("áudio escala com a mensagem de mídia", async () => {
