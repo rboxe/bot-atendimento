@@ -214,7 +214,7 @@ Os nomes marcados "confirmar" devem ser conferidos na [referência de webhooks d
 
 ### 10.4 Envio
 
-Nesta versão não há placeholders nem validador por código (decisão do dono, 2026-11-23): a resposta da IA é enviada como veio, e o prompt pede para usar só valores da base, no máximo 60 palavras e 1 pergunta. O validador está na seção 18.
+Sem placeholders (decisão do dono, 2026-11-23). Desde 2026-12-03, um validador confere a resposta antes do envio: valores em R$, porcentagens e horários precisam existir na base ou na mensagem do lead. Se não existirem, o bot pede 1 nova resposta ao Claude informando o valor barrado; se falhar de novo, envia o link https://rboxe.com.br/#planos (pedindo para tocar em *Vitória*) e escala para o professor (só o link, se já houver escalação aberta). Tamanho (90 palavras), número de perguntas, Markdown e emojis só geram aviso no log.
 
 1. Primeira resposta da sessão (sem mensagem nos últimos 2 dias): prefixar o aviso fixo "Oi! Sou a assistente virtual da RBoxe..." com o link da política de privacidade **(decisão do Claude: texto e duração da sessão)**.
 2. Enviar como uma única mensagem de texto pela YCloud.
@@ -317,5 +317,5 @@ Os valores fictícios devem ser óbvios, por exemplo `R$ 999`, para ninguém con
 
 ## 18. Pendências antes de finalizar o projeto
 
-- **Validador de respostas:** barrar valores em reais, horários e porcentagens que não estejam na base de conhecimento (números escritos pelo lead continuam liberados) e checar por código o limite de 60 palavras e 1 pergunta. Adiado por decisão do dono em 2026-11-23.
+- ~~Validador de respostas~~: feito em 2026-12-03 (seção 10.4).
 - **Revisão final do código** por um revisor novo, adiada pelo dono em 2026-11-23.

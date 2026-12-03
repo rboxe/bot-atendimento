@@ -417,5 +417,5 @@ Fora do código, na ordem:
 
 Itens deixados de fora desta versão de propósito. Revisar antes de considerar o projeto pronto.
 
-- [ ] **Validador de respostas:** barrar valores em reais, horários e porcentagens que não estejam na base de conhecimento (números escritos pelo lead continuam liberados), e checar o limite de 60 palavras e 1 pergunta por código. Hoje isso é só pedido no prompt (decisão do dono, 2026-11-23).
+- [x] **Validador de respostas:** feito em 2026-12-03. Valores em R$, porcentagens e horários fora da base e da mensagem do lead geram 1 nova tentativa; se persistir, o bot manda o link https://rboxe.com.br/#planos (aba Vitória) e escala. Tamanho, perguntas, Markdown e emojis só geram aviso no log.
 - [ ] **Revisão final do código:** revisão de todo o branch por um revisor novo (agente com o modelo mais capaz), com correção dos achados graves por TDD. Adiada pelo dono em 2026-11-23.

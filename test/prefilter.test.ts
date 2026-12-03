@@ -84,4 +84,10 @@ describe("COPY", () => {
     expect(COPY.disclosure("https://rboxe.com.br/privacidade")).toContain("https://rboxe.com.br/privacidade");
     expect(COPY.disclosure()).not.toMatch(/privacidade/i);
   });
+  it("mensagens de conferência de valores apontam para a aba Vitória do site", () => {
+    expect(COPY.priceCheck).toContain("https://rboxe.com.br/#planos");
+    expect(COPY.priceCheck).toContain("*Vitória*");
+    expect(COPY.priceCheckEscalate).toContain(COPY.priceCheck);
+    expect(COPY.priceCheckEscalate).toMatch(/professor/i);
+  });
 });

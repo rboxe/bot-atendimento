@@ -53,6 +53,8 @@ export interface BuildRequestInput {
   stage: string;
   now: Date;
   tz: string;
+  /** Aviso de correção para uma nova tentativa (ex.: valores que não estão na base). */
+  correction?: string;
 }
 
 /** Monta a requisição ao Claude. O system é fixo (cacheável); o que varia vai nas mensagens. */
@@ -60,7 +62,10 @@ export function buildRequest(input: BuildRequestInput): MessageCreateParamsNonSt
   const context = `[contexto: ${formatLocal(input.now, input.tz)}; etapa atual do contato: ${input.stage}]`;
   const turns: MessageParam[] = [
     ...toTurns(input.history.slice(-MAX_HISTORY)),
-    { role: "user", content: `${context}\n${input.turnText}` },
+    {
+      role: "user",
+      content: `${context}\n${input.turnText}${input.correction ? `\n\n[correção automática: ${input.correction}]` : ""}`,
+    },
   ];
 
   return {

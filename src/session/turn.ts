@@ -1,6 +1,7 @@
 import { askClaude } from "../brain/claude";
 import { prefilter } from "../brain/prefilter";
 import { buildRequest } from "../brain/prompt";
+import { findUnknownValues, formatWarnings } from "../brain/values";
 import { COPY } from "../copy";
 import type { Deps } from "../deps";
 import { scheduleFollowup } from "../followup/followup";
@@ -25,6 +26,10 @@ interface TurnReport {
   inputTokens?: number;
   outputTokens?: number;
   cacheReadTokens?: number;
+  /** Valores barrados pelo validador (primeira tentativa). */
+  blockedValues?: string[];
+  /** Avisos de formatação (não barram o envio). */
+  warnings?: string[];
 }
 
 /** Um turno do bot para as mensagens juntadas de um contato. Registra uma linha de log JSON. */
@@ -93,19 +98,36 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
     return "limit";
   }
 
-  const request = buildRequest({
-    baseMd: deps.baseMd,
-    history,
-    turnText: texts.join("\n"),
-    stage: conversation.stage,
-    now,
-    tz: deps.config.timezone,
-  });
-  const answer = await askClaude(deps.claude, request, CLAUDE_TIMEOUT_MS);
+  const turnText = texts.join("\n");
+  const requestFor = (correction?: string) =>
+    buildRequest({ baseMd: deps.baseMd, history, turnText, stage: conversation.stage, now, tz: deps.config.timezone, correction });
+
+  let answer = await askClaude(deps.claude, requestFor(), CLAUDE_TIMEOUT_MS);
   if (!answer.ok) {
     report.reason = `ia_${answer.reason}`;
-    await escalate(deps, waId, conversation.id, `ia_${answer.reason}`, COPY.aiError);
+    await escalate(deps, waId, conversation.id, report.reason, COPY.aiError);
     return "escalated";
+  }
+
+  // Validador: valores (R$, %, horários) precisam existir na base ou na mensagem do lead.
+  let unknown = findUnknownValues(answer.reply.reply, deps.baseMd, turnText);
+  if (unknown.length > 0 && !answer.reply.escalate) {
+    report.blockedValues = unknown;
+    const retry = await askClaude(
+      deps.claude,
+      requestFor(
+        `na resposta anterior você citou ${unknown.join(", ")}, que não está na base de conhecimento. Responda de novo usando só valores, horários e porcentagens que estejam na base.`,
+      ),
+      CLAUDE_TIMEOUT_MS,
+    );
+    unknown = retry.ok ? findUnknownValues(retry.reply.reply, deps.baseMd, turnText) : ["(sem resposta)"];
+    if (!retry.ok || unknown.length > 0) {
+      report.reason = "valor_fora_da_base";
+      const escalated = await escalate(deps, waId, conversation.id, report.reason, COPY.priceCheckEscalate);
+      if (!escalated) await sendAndRecord(deps, waId, conversation.id, COPY.priceCheck, { priceCheck: true });
+      return "escalated";
+    }
+    answer = retry;
   }
 
   const brain = answer.reply;
@@ -120,6 +142,8 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
     await escalate(deps, waId, conversation.id, reason);
     return "escalated";
   }
+  const warnings = formatWarnings(brain.reply);
+  if (warnings.length > 0) report.warnings = warnings;
 
   // O professor pode ter assumido enquanto a IA respondia.
   if (await activePause(deps.db, waId, deps.now())) return "paused";

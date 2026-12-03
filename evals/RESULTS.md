@@ -2,6 +2,16 @@
 
 Rodadas com `npm run eval` contra a API real (Claude Haiku 5.5).
 
+## 2026-12-03: validador de valores no turno
+
+O script de avaliação passou a aplicar o mesmo validador do bot (1 nova tentativa e, se persistir, escalação).
+
+| Rodada | Resultado | Novas tentativas | Custo estimado |
+|---|---|---|---|
+| 1ª | 35/35 | 0 | US$ 0,0052 |
+
+Nenhuma resposta correta foi barrada nesses casos.
+
 ## 2026-12-03: formatação para WhatsApp
 
 Prompt pede parágrafos curtos, tópicos com "•", valores em *negrito* do WhatsApp, até 2 emojis, até 90 palavras e só a última frase como pergunta. O corretor passou a recusar Markdown que o WhatsApp não formata e mais de 2 emojis.

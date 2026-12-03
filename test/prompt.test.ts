@@ -73,4 +73,12 @@ describe("buildRequest", () => {
     expect(schema.additionalProperties).toBe(false);
   });
 
+  it("correção automática vai na última mensagem do usuário, sem mudar o system", () => {
+    const plain = buildRequest(input());
+    const corrected = buildRequest(input({ correction: "Os valores R$ 199,90 não estão na base." }));
+    expect(JSON.stringify(corrected.system)).toBe(JSON.stringify(plain.system));
+    const last = JSON.stringify(corrected.messages.at(-1)?.content);
+    expect(last).toContain("Quanto custa?");
+    expect(last).toContain("R$ 199,90");
+  });
 });

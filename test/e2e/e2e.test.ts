@@ -29,7 +29,7 @@ beforeEach(() => {
         content: [
           {
             type: "text",
-            text: JSON.stringify({ reply: "O plano mensal custa R$ 999.", intent: "preco", stage: "interessado", escalate: false, escalate_reason: "", confidence: 0.95 }),
+            text: JSON.stringify({ reply: "O plano 2x por semana custa R$ 219,90.", intent: "preco", stage: "interessado", escalate: false, escalate_reason: "", confidence: 0.95 }),
           },
         ],
         stop_reason: "end_turn",
@@ -66,14 +66,14 @@ async function runTurnNow(waId: string): Promise<void> {
 const texts = () => ycloudSends.filter((s) => s.type === "text").map((s) => s.text?.body ?? "");
 
 describe("ponta a ponta", () => {
-  it("rajada 'oi' + 'quanto custa?' vira uma única resposta com o preço", async () => {
+  it("rajada 'oi' + 'quanto custa?' vira uma única resposta com o preço da base", async () => {
     await webhook(inboundEvent("e2e_1a", "+5527944440001", "oi"));
     await webhook(inboundEvent("e2e_1b", "+5527944440001", "quanto custa?"));
     await runTurnNow("5527944440001");
 
     expect(anthropicCalls).toBe(1);
     expect(texts()).toHaveLength(1);
-    expect(texts()[0]).toContain("R$ 999");
+    expect(texts()[0]).toContain("R$ 219,90");
     expect(ycloudSends[0]?.to).toBe("+5527944440001");
   });
 

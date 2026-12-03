@@ -9,6 +9,7 @@ import { parse } from "yaml";
 import { askClaude, type ClaudeLike } from "../src/brain/claude";
 import { prefilter } from "../src/brain/prefilter";
 import { buildRequest } from "../src/brain/prompt";
+import { findUnknownValues } from "../src/brain/values";
 import { checkCase, type CaseExpect, type EvalOutcome } from "./check";
 
 interface EvalCase {
@@ -35,6 +36,16 @@ const claude: ClaudeLike = { create: (req, opts) => anthropic.messages.create({ 
 let failed = 0;
 let total = 0;
 let costUsd = 0;
+let retries = 0;
+
+function addCost(u: { input_tokens?: number | null; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null; output_tokens?: number | null }): void {
+  costUsd +=
+    ((u.input_tokens ?? 0) * PRICE.input +
+      (u.cache_read_input_tokens ?? 0) * PRICE.cacheRead +
+      (u.cache_creation_input_tokens ?? 0) * PRICE.cacheWrite +
+      (u.output_tokens ?? 0) * PRICE.output) /
+    1e6;
+}
 
 for (const [suite, cases] of Object.entries(suites)) {
   console.log(`\n## ${suite}`);
@@ -51,7 +62,7 @@ for (const [suite, cases] of Object.entries(suites)) {
   }
 }
 
-console.log(`\n${total - failed}/${total} passaram. Custo estimado: US$ ${costUsd.toFixed(4)}`);
+console.log(`\n${total - failed}/${total} passaram. Novas tentativas pelo validador: ${retries}. Custo estimado: US$ ${costUsd.toFixed(4)}`);
 process.exit(failed > 0 ? 1 : 0);
 
 async function run(inputs: string[]): Promise<EvalOutcome & { reason?: string }> {
@@ -61,17 +72,29 @@ async function run(inputs: string[]): Promise<EvalOutcome & { reason?: string }>
   if (blocked) return { escalated: true, reply: "", reason: `pré-filtro: ${blocked.action === "escalate" ? blocked.reason : "optout"}` };
 
   const texts = results.flatMap((r) => (r.action === "pass" ? [r.text] : []));
-  const request = buildRequest({ baseMd: base, history: [], turnText: texts.join("\n"), stage: "novo", now: at, tz: "America/Sao_Paulo" });
-  const answer = await askClaude(claude, request, 30_000);
-  if (!answer.ok) return { escalated: true, reply: "", reason: `ia_${answer.reason}` };
+  const turnText = texts.join("\n");
+  const requestFor = (correction?: string) =>
+    buildRequest({ baseMd: base, history: [], turnText, stage: "novo", now: at, tz: "America/Sao_Paulo", correction });
 
-  const u = answer.usage;
-  costUsd +=
-    ((u.input_tokens ?? 0) * PRICE.input +
-      (u.cache_read_input_tokens ?? 0) * PRICE.cacheRead +
-      (u.cache_creation_input_tokens ?? 0) * PRICE.cacheWrite +
-      (u.output_tokens ?? 0) * PRICE.output) /
-    1e6;
+  let answer = await askClaude(claude, requestFor(), 30_000);
+  if (!answer.ok) return { escalated: true, reply: "", reason: `ia_${answer.reason}` };
+  addCost(answer.usage);
+
+  // Mesmo validador do turno: 1 nova tentativa; falhou de novo, escala.
+  const unknown = findUnknownValues(answer.reply.reply, base, turnText);
+  if (unknown.length > 0 && !answer.reply.escalate) {
+    retries++;
+    const retry = await askClaude(
+      claude,
+      requestFor(`na resposta anterior você citou ${unknown.join(", ")}, que não está na base de conhecimento. Responda de novo usando só valores, horários e porcentagens que estejam na base.`),
+      30_000,
+    );
+    if (retry.ok) addCost(retry.usage);
+    if (!retry.ok || findUnknownValues(retry.reply.reply, base, turnText).length > 0) {
+      return { escalated: true, reply: "", reason: `valor_fora_da_base (${unknown.join(", ")})` };
+    }
+    answer = retry;
+  }
 
   const r = answer.reply;
   const escalated = r.escalate || r.confidence < MIN_CONFIDENCE;

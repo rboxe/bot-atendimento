@@ -11,5 +11,9 @@ export const COPY = {
       "Se preferir falar com um professor, é só pedir.",
       `Para conhecer o CT e ver fotos, acesse https://rboxe.com.br${privacyUrl ? `\nPrivacidade: ${privacyUrl}` : ""}`,
     ].join("\n\n"),
+  priceCheck:
+    "Para não te passar nenhum valor errado, confira os planos atualizados no site, tocando em *Vitória*: https://rboxe.com.br/#planos 💪",
+  priceCheckEscalate:
+    "Para não te passar nenhum valor errado, confira os planos atualizados no site, tocando em *Vitória*: https://rboxe.com.br/#planos 💪\n\nVou chamar um professor para confirmar com você, e ele te responde por aqui em breve.",
   followup: "Oi! Passando para saber se ficou alguma dúvida sobre as aulas da RBoxe. Se quiser, é só responder por aqui.",
 } as const;
