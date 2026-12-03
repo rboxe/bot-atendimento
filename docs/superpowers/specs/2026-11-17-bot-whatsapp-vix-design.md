@@ -124,7 +124,7 @@ Tudo que muda por ambiente ou por CT fica fora do código.
 | `BUSINESS_PHONE` | número de Vix | Remetente das mensagens |
 | `TIMEZONE` | `America/Sao_Paulo` | Dia local do limite de respostas e horário da limpeza diária |
 | `HUMAN_PAUSE_HOURS` | `2` | Pausa renovada a cada resposta do professor pelo app (eco) |
-| `MAX_BOT_REPLIES_PER_DAY` | `6` | Limite por contato antes de escalar |
+| `MAX_BOT_REPLIES_PER_DAY` | `30` | Limite por contato antes de escalar (era 6; decisão do dono em 2026-12-03) |
 | `DEBOUNCE_MIN_MS` / `DEBOUNCE_MAX_MS` | `45000` / `45000` | Espera para juntar mensagens (45 s, decisão do dono em 2026-11-30) |
 | `ALERT_COOLDOWN_MIN` | `15` | Intervalo mínimo entre avisos ao mesmo professor |
 | `REALERT_AFTER_MIN` | `120` | Reaviso se ninguém responder |

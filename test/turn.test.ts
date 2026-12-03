@@ -120,10 +120,10 @@ describe("handleTurn", () => {
     expect(sent).toEqual([]);
   });
 
-  it("sétima resposta no mesmo dia escala por limite", async () => {
+  it("passado o limite diário, escala por limite", async () => {
     const intents = ["preco", "horario", "localizacao", "agendamento", "outro", "preco"];
     const { claude } = claudeReturning(intents.map((intent, i) => reply({ intent, stage: i % 2 ? "novo" : "interessado" })));
-    const { deps, sent } = makeDeps({ now: t0 }, { claude });
+    const { deps, sent } = makeDeps({ now: t0 }, { claude, vars: { MAX_BOT_REPLIES_PER_DAY: "6" } });
     for (let i = 0; i < 6; i++) {
       expect(await handleTurn(deps, "5527911140005", [msg("5527911140005", `pergunta ${i}?`)])).toBe("replied");
     }
