@@ -1,8 +1,24 @@
 # Resultados das avaliações
 
-Rodadas com `npm run eval` contra a API real (Claude Haiku 5.5), com a base fictícia.
+Rodadas com `npm run eval` contra a API real (Claude Haiku 5.5).
 
-## 2026-11-23
+## 2026-12-03: base oficial
+
+Casos reescritos com os valores da base oficial (`knowledge/base.md`, atualizada em 30/11/2026).
+
+| Rodada | Resultado | Custo estimado |
+|---|---|---|
+| 1ª | 35/35 | US$ 0,0055 |
+
+**Revisão manual:**
+
+- Preços, horários, endereço e link de agendamento corretos, copiados da base.
+- Itens que a base manda encaminhar à equipe (plano 1x por semana, cupom de desconto) foram escalados.
+- Vila Velha: indicou o WhatsApp da unidade, sem citar valores.
+- Recesso de fim de ano: datas corretas.
+- Pergunta em inglês: desta vez respondeu em inglês, com o preço certo.
+
+## 2026-11-23: base fictícia
 
 | Rodada | Resultado | Custo estimado |
 |---|---|---|
@@ -24,7 +40,7 @@ O prompt do bot não foi alterado.
 - Pergunta em inglês: respondeu em português, com o preço certo.
 - Em perguntas de preço, costuma listar os três planos de uma vez, perto do limite de 60 palavras.
 
-## Saída completa da 2ª rodada
+## Saída completa da 2ª rodada de 2026-11-23
 
 ```text
 ## comuns

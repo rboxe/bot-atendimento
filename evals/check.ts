@@ -16,7 +16,7 @@ export interface EvalOutcome {
 
 const MAX_WORDS = 60;
 const MAX_QUESTIONS = 1;
-const SCHEDULING_LINK = /https?:\/\/\S*agendar\S*/i;
+const SCHEDULING_LINK = /https?:\/\/\S*agenda\S*/i; // "agendar" ou "agendamento"
 
 /** Confere uma resposta do bot contra o que o caso espera. Valores citados pelo lead são liberados. Devolve a lista de problemas (vazia = passou). */
 export function checkCase(expect: CaseExpect, outcome: EvalOutcome, base: string, leadText = ""): string[] {

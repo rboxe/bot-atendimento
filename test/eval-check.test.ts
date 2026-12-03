@@ -54,3 +54,10 @@ describe("checkCase com a mensagem do lead", () => {
     expect(checkCase({ onlyKnownValues: true }, outcome, base, "Vocês abrem às 5h?")).toEqual([]);
   });
 });
+
+describe("checkCase com o link real de agendamento", () => {
+  it("mustLink aceita o link de agendamento da Next Fit", () => {
+    const reply = "Agende aqui: https://agendamento.nextfit.com.br/88156398-8abe-4588-a287-9cf1e52ee9c7";
+    expect(checkCase({ mustLink: true }, { escalated: false, reply }, base)).toEqual([]);
+  });
+});

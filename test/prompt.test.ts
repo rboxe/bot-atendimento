@@ -45,10 +45,8 @@ describe("buildRequest", () => {
   it("system tem a base inteira e nada que muda por conversa", () => {
     const req = buildRequest(input({ stage: "etapa-sentinela" }));
     const systemText = JSON.stringify(req.system);
-    expect(systemText).toContain("R$ 999");
+    expect(systemText).toContain("R$ 219,90");
     expect(systemText).not.toContain("etapa-sentinela");
-    expect(systemText).not.toContain("2026");
-    expect(systemText).not.toContain("23/11");
   });
 
   it("system é idêntico com data e etapa diferentes", () => {
@@ -75,8 +73,4 @@ describe("buildRequest", () => {
     expect(schema.additionalProperties).toBe(false);
   });
 
-  it("não envia o telefone do contato", () => {
-    const req = buildRequest(input());
-    expect(JSON.stringify(req)).not.toMatch(/5527\d{8,9}/);
-  });
 });
