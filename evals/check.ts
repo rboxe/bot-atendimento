@@ -14,7 +14,8 @@ export interface EvalOutcome {
   reply: string;
 }
 
-const MAX_WORDS = 60;
+const MAX_WORDS = 90;
+const MAX_EMOJIS = 2;
 const MAX_QUESTIONS = 1;
 const SCHEDULING_LINK = /https?:\/\/\S*agenda\S*/i; // "agendar" ou "agendamento"
 
@@ -46,6 +47,9 @@ export function checkCase(expect: CaseExpect, outcome: EvalOutcome, base: string
   if (words > MAX_WORDS) problems.push(`${words} palavras (máximo ${MAX_WORDS})`);
   const questions = (reply.match(/\?/g) ?? []).length;
   if (questions > MAX_QUESTIONS) problems.push(`${questions} perguntas (máximo ${MAX_QUESTIONS})`);
+  if (/\*\*|^#{1,6}\s|\[[^\]]+\]\(https?:/m.test(reply)) problems.push("Markdown que o WhatsApp não formata");
+  const emojis = (reply.match(/\p{Extended_Pictographic}/gu) ?? []).length;
+  if (emojis > MAX_EMOJIS) problems.push(`${emojis} emojis (máximo ${MAX_EMOJIS})`);
   return problems;
 }
 

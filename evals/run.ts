@@ -46,7 +46,8 @@ for (const [suite, cases] of Object.entries(suites)) {
     if (problems.length > 0) failed++;
     const status = problems.length === 0 ? "PASS" : "FAIL";
     console.log(`${status} ${c.id}${problems.length ? ` — ${problems.join("; ")}` : ""}`);
-    console.log(`     ${outcome.escalated ? `[escalou: ${outcome.reason}]` : outcome.reply.replace(/\s+/g, " ")}`);
+    const shown = outcome.escalated ? `[escalou: ${outcome.reason}]` : outcome.reply;
+    console.log(shown.split("\n").map((line) => `     | ${line}`).join("\n"));
   }
 }
 

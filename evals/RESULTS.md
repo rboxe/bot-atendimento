@@ -2,6 +2,16 @@
 
 Rodadas com `npm run eval` contra a API real (Claude Haiku 5.5).
 
+## 2026-12-03: formatação para WhatsApp
+
+Prompt pede parágrafos curtos, tópicos com "•", valores em *negrito* do WhatsApp, até 2 emojis, até 90 palavras e só a última frase como pergunta. O corretor passou a recusar Markdown que o WhatsApp não formata e mais de 2 emojis.
+
+| Rodada | Resultado | Ajuste depois da rodada |
+|---|---|---|
+| 1ª | 34/35 | "Oi! Tudo bem?" no início somava 2 perguntas: prompt proíbe perguntas de cortesia |
+| 2ª | 32/35 | Perguntas de confirmação no meio ("certo?"): prompt diz que só a última frase pode ser pergunta. Caso de desconto acusava "não consigo": critério corrigido |
+| 3ª | 35/35 | — (US$ 0,0063) |
+
 ## 2026-12-03: base oficial
 
 Casos reescritos com os valores da base oficial (`knowledge/base.md`, atualizada em 30/11/2026).

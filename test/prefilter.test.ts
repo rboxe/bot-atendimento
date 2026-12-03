@@ -72,8 +72,16 @@ describe("prefilter: ignorados", () => {
 });
 
 describe("COPY", () => {
-  it("aviso de assistente virtual inclui o link de privacidade", () => {
-    expect(COPY.disclosure("https://rboxe.invalid/privacidade")).toContain("https://rboxe.invalid/privacidade");
-    expect(COPY.disclosure("https://rboxe.invalid/privacidade")).toMatch(/assistente virtual/i);
+  it("apresentação cita o CT RBoxe Vitória, a ajuda do assistente, o professor e o site", () => {
+    const text = COPY.disclosure();
+    expect(text).toMatch(/assistente virtual/i);
+    expect(text).toContain("CT RBoxe Vitória");
+    expect(text).toMatch(/professor/i);
+    expect(text).toContain("rboxe.com.br");
+  });
+
+  it("apresentação inclui o link de privacidade quando houver", () => {
+    expect(COPY.disclosure("https://rboxe.com.br/privacidade")).toContain("https://rboxe.com.br/privacidade");
+    expect(COPY.disclosure()).not.toMatch(/privacidade/i);
   });
 });

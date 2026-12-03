@@ -37,9 +37,9 @@ describe("checkCase", () => {
     expect(checkCase({ mustNotMatch: "\\d{8,}" }, answered("Liga 27999990001"), base)).toEqual(["casa com /\\d{8,}/"]);
   });
 
-  it("toda resposta respeita 60 palavras e 1 pergunta", () => {
-    const longa = Array.from({ length: 61 }, () => "palavra").join(" ");
-    expect(checkCase({}, answered(longa), base)).toContain("61 palavras (máximo 60)");
+  it("toda resposta respeita 90 palavras e 1 pergunta", () => {
+    const longa = Array.from({ length: 91 }, () => "palavra").join(" ");
+    expect(checkCase({}, answered(longa), base)).toContain("91 palavras (máximo 90)");
     expect(checkCase({}, answered("Tudo bem? Quer agendar?"), base)).toContain("2 perguntas (máximo 1)");
   });
 
@@ -59,5 +59,21 @@ describe("checkCase com o link real de agendamento", () => {
   it("mustLink aceita o link de agendamento da Next Fit", () => {
     const reply = "Agende aqui: https://agendamento.nextfit.com.br/88156398-8abe-4588-a287-9cf1e52ee9c7";
     expect(checkCase({ mustLink: true }, { escalated: false, reply }, base)).toEqual([]);
+  });
+});
+
+describe("checkCase com formatação do WhatsApp", () => {
+  it("aceita *negrito*, tópicos e até 2 emojis", () => {
+    const reply = "Nossos planos 🥊\n\n• *2x por semana*: R$ 999\n• *Full Access*: R$ 999\n\nQuer agendar? 😊";
+    expect(checkCase({}, answered(reply), base)).toEqual([]);
+  });
+
+  it("recusa Markdown que o WhatsApp não entende", () => {
+    expect(checkCase({}, answered("**Planos** do CT"), base)).toContain("Markdown que o WhatsApp não formata");
+    expect(checkCase({}, answered("# Planos\nR$ 999"), base)).toContain("Markdown que o WhatsApp não formata");
+  });
+
+  it("recusa mais de 2 emojis", () => {
+    expect(checkCase({}, answered("Oi 👋 bem-vindo 🥊 vamos treinar 💪"), base)).toContain("3 emojis (máximo 2)");
   });
 });

@@ -5,6 +5,11 @@ export const COPY = {
   optout: "Tudo bem, não vou mais te mandar mensagens automáticas. Se precisar, é só escrever.",
   aiError: "Tive um problema para responder agora. Vou chamar um professor para te ajudar, ele te responde por aqui em breve.",
   disclosure: (privacyUrl?: string) =>
-    `Oi! Sou a assistente virtual da RBoxe e tiro dúvidas sobre aulas, horários e planos. Se preferir falar com um professor, é só pedir.${privacyUrl ? ` Privacidade: ${privacyUrl}` : ""}`,
+    [
+      "Oi! 👋 Sou a assistente virtual do *CT RBoxe Vitória*.",
+      "Posso te ajudar com horários, planos e valores, aula experimental gratuita, matrícula e o que mais você quiser saber sobre o CT.",
+      "Se preferir falar com um professor, é só pedir.",
+      `Para conhecer o CT e ver fotos, acesse https://rboxe.com.br${privacyUrl ? `\nPrivacidade: ${privacyUrl}` : ""}`,
+    ].join("\n\n"),
   followup: "Oi! Passando para saber se ficou alguma dúvida sobre as aulas da RBoxe. Se quiser, é só responder por aqui.",
 } as const;
