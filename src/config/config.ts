@@ -15,7 +15,8 @@ export interface Config {
   maxBotRepliesPerDay: number;
   debounceMinMs: number;
   debounceMaxMs: number;
-  realertAfterMin: number;
+  /** Escalação sem resposta do professor é fechada depois disso. */
+  escalationCloseHours: number;
   followupAfterHours: number;
   templateAlertName: string;
   retentionDays: number;
@@ -33,7 +34,7 @@ export function loadConfig(env: Env): Config {
     maxBotRepliesPerDay: positiveNumber("MAX_BOT_REPLIES_PER_DAY", env.MAX_BOT_REPLIES_PER_DAY),
     debounceMinMs: positiveNumber("DEBOUNCE_MIN_MS", env.DEBOUNCE_MIN_MS),
     debounceMaxMs: positiveNumber("DEBOUNCE_MAX_MS", env.DEBOUNCE_MAX_MS),
-    realertAfterMin: positiveNumber("REALERT_AFTER_MIN", env.REALERT_AFTER_MIN),
+    escalationCloseHours: positiveNumber("ESCALATION_CLOSE_HOURS", env.ESCALATION_CLOSE_HOURS),
     followupAfterHours: positiveNumber("FOLLOWUP_AFTER_HOURS", env.FOLLOWUP_AFTER_HOURS),
     templateAlertName: requireText("TEMPLATE_ALERT_NAME", env.TEMPLATE_ALERT_NAME),
     retentionDays: positiveNumber("RETENTION_DAYS", env.RETENTION_DAYS),

@@ -1,8 +1,8 @@
 import { COPY } from "../copy";
 import type { Deps } from "../deps";
 import { currentConversation, setStage } from "../store/conversations";
-import { getHandoff, hasOpenHandoff, markAlerted, openHandoff, renewPause, resolveHandoffs } from "../store/handoffs";
-import { formatContact, templateParam } from "./alert-text";
+import { getHandoff, hasOpenHandoff, markAlerted, openHandoff, renewPause, resolveHandoffs, resolveHandoffsOlderThan } from "../store/handoffs";
+import { alertContact, templateParam } from "./alert-text";
 import { insertMessage } from "../store/messages";
 import { cancelTasks, finishTask, scheduleTask } from "../store/tasks";
 import type { Task } from "../types";
@@ -54,12 +54,17 @@ export async function onEcho(deps: Deps, waId: string, wamid: string, text: stri
 }
 
 /**
- * Executa tarefas de aviso vencidas: um template por escalação para cada professor, com o contato e o
- * resumo do assunto. Escalação já resolvida (professor respondeu) é pulada. Reaviso uma única vez.
+ * Executa tarefas de aviso vencidas: um template por escalação para cada professor, com o contato (e link
+ * wa.me) e o resumo do assunto. O professor chama o lead pelo número dele. Escalação já resolvida é pulada.
+ * Não há reaviso; tarefas "realert" antigas são encerradas sem envio.
  */
 export async function runAlerts(deps: Deps, tasks: Task[]): Promise<void> {
   const now = deps.now();
   for (const task of tasks.filter((t) => t.kind === "alert" || t.kind === "realert")) {
+    if (task.kind === "realert") {
+      await finishTask(deps.db, task.id, "skipped");
+      continue;
+    }
     const handoff = await getHandoff(deps.db, Number(task.payload.handoffId));
     if (!handoff || !handoff.open) {
       await finishTask(deps.db, task.id, "skipped");
@@ -71,18 +76,21 @@ export async function runAlerts(deps: Deps, tasks: Task[]): Promise<void> {
       continue;
     }
 
-    const params = [formatContact(handoff.waId), templateParam(handoff.summary ?? handoff.reason)];
+    const params = [alertContact(handoff.waId), templateParam(handoff.summary ?? handoff.reason)];
     for (const professor of deps.config.professorNumbers) {
       await deps.outbox.sendTemplate(professor, deps.config.templateAlertName, params);
     }
     await markAlerted(deps.db, [handoff.id], now);
-    if (task.kind === "alert") {
-      await scheduleTask(
-        deps.db,
-        { kind: "realert", waId: handoff.waId, dueAt: new Date(now.getTime() + deps.config.realertAfterMin * MIN_MS), payload: { handoffId: handoff.id } },
-        now,
-      );
-    }
     await finishTask(deps.db, task.id, "done");
   }
+}
+
+/**
+ * Fecha escalações abertas há mais de ESCALATION_CLOSE_HOURS. O professor atende pelo número dele, então o
+ * eco não chega; sem isso o contato ficaria com escalação aberta para sempre e um novo assunto não avisaria.
+ */
+export async function closeStaleHandoffs(deps: Deps): Promise<number> {
+  const now = deps.now();
+  const cutoff = new Date(now.getTime() - deps.config.escalationCloseHours * HOUR_MS);
+  return resolveHandoffsOlderThan(deps.db, cutoff, now);
 }

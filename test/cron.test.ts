@@ -5,6 +5,7 @@ import { currentConversation } from "../src/store/conversations";
 import { insertMessage } from "../src/store/messages";
 import { upsertContact } from "../src/store/contacts";
 import { scheduleFollowup } from "../src/followup/followup";
+import { escalate } from "../src/handoff/handoff";
 import { clearDb, makeDeps } from "./helpers/deps";
 
 const DAY = 24 * 60 * 60_000;
@@ -43,5 +44,17 @@ describe("runCron", () => {
     clock.now = new Date(t0.getTime() + 20 * 60 * 60_000);
     await runCron(deps);
     expect(sent.map((s) => s.to)).toEqual(["5527911130002"]);
+  });
+  it("fecha escalações abertas há mais de 24 h", async () => {
+    const t0 = new Date("2026-11-23T15:00:00Z");
+    const clock = { now: t0 };
+    const { deps } = makeDeps(clock);
+    await upsertContact(env.DB, "5527911130003", t0);
+    const conv = await currentConversation(env.DB, "5527911130003", t0);
+    await escalate(deps, "5527911130003", conv.id, "cancelamento", undefined, "Pedido de cancelamento");
+    clock.now = new Date(t0.getTime() + 25 * 60 * 60_000);
+    await runCron(deps);
+    const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM handoffs WHERE resolved_at IS NULL").first<{ n: number }>();
+    expect(open?.n).toBe(0);
   });
 });

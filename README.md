@@ -55,11 +55,14 @@ Para rodar local, copie `.dev.vars.example` para `.dev.vars` e use `npx wrangler
    ```
 6. **Template de aviso ao professor:** na YCloud, criar o template de utilidade `aviso_professor` em português (`pt_BR`), com dois parâmetros no corpo:
    ```
-   Nova conversa aguardando resposta no WhatsApp do CT R-BOXE Vitória.
+   Nova conversa para você atender no CT R-BOXE Vitória.
+
    Contato: {{1}}
    Assunto: {{2}}
+
+   Chame o aluno pelo seu WhatsApp para continuar o atendimento.
    ```
-   `{{1}}` recebe o número do lead e `{{2}}` o resumo do assunto. Esperar a aprovação da Meta e só então cadastrar `PROFESSOR_NUMBERS`.
+   `{{1}}` recebe o número do lead com o link wa.me e `{{2}}` o resumo do assunto. O professor responde pelo número pessoal dele. Esperar a aprovação da Meta e só então cadastrar `PROFESSOR_NUMBERS`.
 7. **Conectar o número de Vix** por QR code na YCloud **só depois** dos passos 3 a 5. A Meta envia o histórico de até 6 meses uma única vez, nas 24 h após a conexão, e ele precisa chegar ao webhook.
 8. **Testes reais:** preencher `BUSINESS_PHONE` com o número de Vix, deixar `ALLOWED_NUMBERS` só com o número de teste, mudar `BOT_MODE` para `live` e fazer deploy.
 9. **Lançamento:** uma semana em `shadow` sem lista (revisar com a consulta 5 de `docs/queries.sql`), depois `live`.

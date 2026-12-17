@@ -19,6 +19,11 @@ export function formatContact(waId: string): string {
   return `+${d}`;
 }
 
+/** Contato para o aviso ao professor: número legível e link direto para abrir a conversa. */
+export function alertContact(waId: string): string {
+  return `${formatContact(waId)} (https://wa.me/${waId.replace(/\D/g, "")})`;
+}
+
 /** Parâmetro de template do WhatsApp: uma linha, sem espaços repetidos, até 200 caracteres. */
 export function templateParam(text: string): string {
   const oneLine = text.replace(/\s+/g, " ").trim();

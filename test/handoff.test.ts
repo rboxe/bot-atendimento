@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { COPY } from "../src/copy";
-import { escalate, onEcho, runAlerts } from "../src/handoff/handoff";
+import { closeStaleHandoffs, escalate, onEcho, runAlerts } from "../src/handoff/handoff";
 import { currentConversation } from "../src/store/conversations";
 import { activePause } from "../src/store/handoffs";
 import { upsertContact } from "../src/store/contacts";
@@ -88,8 +88,8 @@ describe("runAlerts", () => {
     expect(templates).toHaveLength(4);
     expect(templates.every((s) => s.body === "aviso_professor")).toBe(true);
     expect(templates.filter((s) => s.to === "5527933330001").map((s) => s.params)).toEqual([
-      ["+55 27 91111-0011", "Lead pergunta sobre aula particular"],
-      ["+55 27 91111-0012", 'Pedido de cancelamento: "quero cancelar"'],
+      ["+55 27 91111-0011 (https://wa.me/5527911110011)", "Lead pergunta sobre aula particular"],
+      ["+55 27 91111-0012 (https://wa.me/5527911110012)", 'Pedido de cancelamento: "quero cancelar"'],
     ]);
   });
 
@@ -103,7 +103,7 @@ describe("runAlerts", () => {
     expect(sent).toEqual([]);
   });
 
-  it("reavisa uma vez, com o mesmo contato e assunto, se ninguém respondeu em 120 minutos", async () => {
+  it("não há reaviso: depois do aviso, nenhuma outra mensagem ao professor", async () => {
     const clock = { now: t0 };
     const { deps, sent } = makeDeps(clock);
     const conv = await newLead("5527911110031", t0);
@@ -111,30 +111,23 @@ describe("runAlerts", () => {
     await runAlerts(deps, await dueTasks(env.DB, t0, 50));
     sent.length = 0;
 
-    clock.now = at(120 * MIN);
-    await runAlerts(deps, await dueTasks(env.DB, clock.now, 50));
-    expect(sent.filter((s) => s.kind === "template").map((s) => s.params)).toEqual([
-      ["+55 27 91111-0031", "Pedido de cancelamento"],
-      ["+55 27 91111-0031", "Pedido de cancelamento"],
-    ]);
-
-    sent.length = 0;
-    clock.now = at(240 * MIN);
+    clock.now = at(180 * MIN);
     await runAlerts(deps, await dueTasks(env.DB, clock.now, 50));
     expect(sent).toEqual([]);
   });
 
-  it("não reavisa se o professor já respondeu", async () => {
+  it("escalação aberta há mais de 24 h é fechada e um novo assunto volta a avisar", async () => {
     const clock = { now: t0 };
     const { deps, sent } = makeDeps(clock);
     const conv = await newLead("5527911110041", t0);
     await escalate(deps, "5527911110041", conv.id, "cancelamento", undefined, "Pedido de cancelamento");
-    await runAlerts(deps, await dueTasks(env.DB, t0, 50));
-    await onEcho(deps, "5527911110041", "wamid.echo3", "respondi", at(30 * MIN));
-    sent.length = 0;
+    expect(await closeStaleHandoffs(deps)).toBe(0);
 
-    clock.now = at(120 * MIN);
-    await runAlerts(deps, await dueTasks(env.DB, clock.now, 50));
-    expect(sent).toEqual([]);
+    clock.now = at(25 * HOUR);
+    expect(await closeStaleHandoffs(deps)).toBe(1);
+    sent.length = 0;
+    expect(await escalate(deps, "5527911110041", conv.id, "pedido_humano", undefined, "Pediu professor")).toBe(true);
+    expect(sent.map((s) => s.body)).toEqual([COPY.escalate]);
   });
+
 });

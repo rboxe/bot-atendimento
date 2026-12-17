@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatContact, summaryFor, templateParam } from "../src/handoff/alert-text";
+import { alertContact, formatContact, summaryFor, templateParam } from "../src/handoff/alert-text";
 
 describe("formatContact", () => {
   it("formata celular brasileiro", () => {
@@ -34,5 +34,11 @@ describe("summaryFor", () => {
   });
   it("motivo desconhecido usa o trecho da mensagem", () => {
     expect(summaryFor("outra_coisa", "mensagem do lead")).toBe('Atendimento: "mensagem do lead"');
+  });
+});
+
+describe("alertContact", () => {
+  it("número legível com link direto para a conversa", () => {
+    expect(alertContact("5527998833460")).toBe("+55 27 99883-3460 (https://wa.me/5527998833460)");
   });
 });

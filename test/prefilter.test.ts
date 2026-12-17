@@ -96,4 +96,10 @@ describe("COPY", () => {
   it("pedido para escrever em texto quando chega mídia", () => {
     expect(COPY.mediaRetry).toMatch(/escrever em texto/i);
   });
+  it("avisos de escalação dizem que o professor vai chamar pelo número dele", () => {
+    for (const text of [COPY.escalate, COPY.aiError, COPY.priceCheckEscalate]) {
+      expect(text).toMatch(/vai te chamar no WhatsApp pelo número dele/);
+      expect(text).not.toMatch(/por aqui/);
+    }
+  });
 });

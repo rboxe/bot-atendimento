@@ -86,3 +86,12 @@ export async function markAlerted(db: D1Database, ids: number[], at: Date): Prom
     ),
   );
 }
+
+/** Fecha handoffs abertos criados antes de `cutoff`. Devolve quantos foram fechados. */
+export async function resolveHandoffsOlderThan(db: D1Database, cutoff: Date, at: Date): Promise<number> {
+  const result = await db
+    .prepare("UPDATE handoffs SET resolved_at = ? WHERE resolved_at IS NULL AND created_at < ?")
+    .bind(at.getTime(), cutoff.getTime())
+    .run();
+  return result.meta.changes;
+}

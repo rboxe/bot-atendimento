@@ -1,12 +1,12 @@
 import type { Deps } from "../deps";
 import { sendFollowup } from "../followup/followup";
-import { runAlerts } from "../handoff/handoff";
+import { closeStaleHandoffs, runAlerts } from "../handoff/handoff";
 import { purgeOld } from "../store/purge";
 import { dueTasks } from "../store/tasks";
 
 const MAX_TASKS_PER_RUN = 50;
 
-/** Roda a cada 5 minutos: follow-ups e avisos vencidos, e a limpeza diária às 03:00 local. */
+/** Roda a cada 5 minutos: follow-ups e avisos vencidos, fecha escalações antigas e a limpeza diária às 03:00 local. */
 export async function runCron(deps: Deps): Promise<void> {
   const now = deps.now();
   const tasks = await dueTasks(deps.db, now, MAX_TASKS_PER_RUN);
@@ -20,6 +20,8 @@ export async function runCron(deps: Deps): Promise<void> {
   } catch (error) {
     console.error("falha ao enviar avisos; tenta de novo na próxima rodada", error);
   }
+
+  await closeStaleHandoffs(deps);
 
   if (isPurgeWindow(now, deps.config.timezone)) {
     await purgeOld(deps.db, now, deps.config.retentionDays);

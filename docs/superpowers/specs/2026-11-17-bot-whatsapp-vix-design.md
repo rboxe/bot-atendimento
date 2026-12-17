@@ -126,7 +126,7 @@ Tudo que muda por ambiente ou por CT fica fora do código.
 | `HUMAN_PAUSE_HOURS` | `2` | Pausa renovada a cada resposta do professor pelo app (eco) |
 | `MAX_BOT_REPLIES_PER_DAY` | `30` | Limite por contato antes de escalar (era 6; decisão do dono em 2026-12-03) |
 | `DEBOUNCE_MIN_MS` / `DEBOUNCE_MAX_MS` | `45000` / `45000` | Espera para juntar mensagens (45 s, decisão do dono em 2026-11-30) |
-| `REALERT_AFTER_MIN` | `120` | Reaviso se ninguém responder |
+| `ESCALATION_CLOSE_HOURS` | `24` | Escalação aberta é fechada depois disso (substitui o reaviso, decisão do dono em 2026-12-17) |
 | `FOLLOWUP_AFTER_HOURS` | `20` | Follow-up dentro da janela |
 | `TEMPLATE_ALERT_NAME` | nome do template de utilidade | |
 | `RETENTION_DAYS` | `90` | Limpeza de mensagens |
@@ -237,7 +237,7 @@ Cada `whatsapp.smb.message.echoes` para um contato:
 
 - grava a mensagem como `human`;
 - define ou renova `paused_until = agora + HUMAN_PAUSE_HOURS`;
-- marca o `handoff` aberto como resolvido e cancela reavisos pendentes.
+- marca o `handoff` aberto como resolvido e cancela avisos pendentes.
 
 O bot volta a responder quando `paused_until` passa. Não há comando no chat para retomar, porque o lead veria.
 
@@ -248,12 +248,14 @@ Respostas pelo WhatsApp para Windows não geram eco. Isso é uma regra para a eq
 Atualizado em 2026-12-17 (decisão do dono).
 
 - Um aviso por escalação, na hora, para cada número de `PROFESSOR_NUMBERS` (hoje +5511966182882), enviado do número de Vix.
+- O professor atende o lead pelo **número pessoal dele**, não pelo app de Vix.
 - Template de utilidade `TEMPLATE_ALERT_NAME` (`aviso_professor`, `pt_BR`) com dois campos:
-  "Nova conversa aguardando resposta no WhatsApp do CT R-BOXE Vitória. Contato: {{1}} Assunto: {{2}}".
-  `{{1}}` é o número do lead formatado (+55 27 99883-3460) e `{{2}}` o resumo do assunto: o motivo da IA, ou o tipo do pedido do pré-filtro com um trecho da mensagem do lead. Uma linha, até 200 caracteres.
-- O lead é avisado na hora da escalação (frase fixa ou resposta da IA).
-- Reaviso uma única vez, `REALERT_AFTER_MIN` (120) minutos depois, se o professor ainda não respondeu. Escalação já respondida não gera aviso nem reaviso.
-- Mensagens vindas de números de `PROFESSOR_NUMBERS` são ignoradas pelo bot (o professor responde o aluno pelo app de Vix, não pela conversa do aviso).
+  "Nova conversa para você atender no CT R-BOXE Vitória. Contato: {{1}} Assunto: {{2}} Chame o aluno pelo seu WhatsApp para continuar o atendimento."
+  `{{1}}` é o número do lead formatado com o link direto (`+55 27 99883-3460 (https://wa.me/5527998833460)`) e `{{2}}` o resumo do assunto: o motivo da IA, ou o tipo do pedido do pré-filtro com um trecho da mensagem do lead. Uma linha, até 200 caracteres.
+- O lead é avisado na hora da escalação (frase fixa ou resposta da IA) de que um professor do CT vai chamá-lo no WhatsApp pelo número dele. O número do professor não é informado.
+- Sem reaviso. Como a resposta sai do número pessoal, não há eco: a escalação fica aberta e é fechada pelo Cron após `ESCALATION_CLOSE_HOURS` (24 h). Enquanto aberta, um novo pedido do mesmo contato não gera outro aviso; depois disso, gera.
+- O bot continua respondendo o lead no número de Vix enquanto a escalação está aberta (só o eco do app de Vix pausa).
+- Mensagens vindas de números de `PROFESSOR_NUMBERS` são ignoradas pelo bot.
 
 ### 10.8 Follow-up
 
@@ -267,7 +269,7 @@ A Meta envia o histórico de até 6 meses uma única vez, nas 24 horas após con
 
 ### 10.10 Cron (a cada 5 minutos)
 
-- Executa `tasks` vencidas: follow-ups e reavisos.
+- Executa `tasks` vencidas: follow-ups e avisos. Fecha escalações abertas há mais de `ESCALATION_CLOSE_HOURS`.
 - Uma vez por dia: apaga `messages` com mais de `RETENTION_DAYS` dias e `events_raw` com mais de 7 dias.
 
 ## 11. Modos de operação
