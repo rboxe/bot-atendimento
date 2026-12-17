@@ -15,7 +15,6 @@ export interface Config {
   maxBotRepliesPerDay: number;
   debounceMinMs: number;
   debounceMaxMs: number;
-  alertCooldownMin: number;
   realertAfterMin: number;
   followupAfterHours: number;
   templateAlertName: string;
@@ -34,7 +33,6 @@ export function loadConfig(env: Env): Config {
     maxBotRepliesPerDay: positiveNumber("MAX_BOT_REPLIES_PER_DAY", env.MAX_BOT_REPLIES_PER_DAY),
     debounceMinMs: positiveNumber("DEBOUNCE_MIN_MS", env.DEBOUNCE_MIN_MS),
     debounceMaxMs: positiveNumber("DEBOUNCE_MAX_MS", env.DEBOUNCE_MAX_MS),
-    alertCooldownMin: positiveNumber("ALERT_COOLDOWN_MIN", env.ALERT_COOLDOWN_MIN),
     realertAfterMin: positiveNumber("REALERT_AFTER_MIN", env.REALERT_AFTER_MIN),
     followupAfterHours: positiveNumber("FOLLOWUP_AFTER_HOURS", env.FOLLOWUP_AFTER_HOURS),
     templateAlertName: requireText("TEMPLATE_ALERT_NAME", env.TEMPLATE_ALERT_NAME),

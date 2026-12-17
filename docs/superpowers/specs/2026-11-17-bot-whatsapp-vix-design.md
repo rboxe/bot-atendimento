@@ -126,7 +126,6 @@ Tudo que muda por ambiente ou por CT fica fora do código.
 | `HUMAN_PAUSE_HOURS` | `2` | Pausa renovada a cada resposta do professor pelo app (eco) |
 | `MAX_BOT_REPLIES_PER_DAY` | `30` | Limite por contato antes de escalar (era 6; decisão do dono em 2026-12-03) |
 | `DEBOUNCE_MIN_MS` / `DEBOUNCE_MAX_MS` | `45000` / `45000` | Espera para juntar mensagens (45 s, decisão do dono em 2026-11-30) |
-| `ALERT_COOLDOWN_MIN` | `15` | Intervalo mínimo entre avisos ao mesmo professor |
 | `REALERT_AFTER_MIN` | `120` | Reaviso se ninguém responder |
 | `FOLLOWUP_AFTER_HOURS` | `20` | Follow-up dentro da janela |
 | `TEMPLATE_ALERT_NAME` | nome do template de utilidade | |
@@ -246,11 +245,15 @@ Respostas pelo WhatsApp para Windows não geram eco. Isso é uma regra para a eq
 
 ### 10.7 Aviso ao professor
 
-- Template de utilidade `TEMPLATE_ALERT_NAME`, com texto objetivo e sem tom promocional. Exemplo: "Há {{1}} conversa(s) aguardando resposta no WhatsApp da RBoxe Vix." **(decisão do Claude: texto)**
-- Enviado do número de Vix para todos de `PROFESSOR_NUMBERS`.
-- No máximo 1 aviso por professor a cada `ALERT_COOLDOWN_MIN`. Avisos dentro do intervalo são agrupados no próximo envio.
-- Reaviso se o `handoff` seguir aberto após `REALERT_AFTER_MIN` minutos.
-- Avisos saem a qualquer hora, porque não há horário comercial (decisão do dono).
+Atualizado em 2026-12-17 (decisão do dono).
+
+- Um aviso por escalação, na hora, para cada número de `PROFESSOR_NUMBERS` (hoje +5511966182882), enviado do número de Vix.
+- Template de utilidade `TEMPLATE_ALERT_NAME` (`aviso_professor`, `pt_BR`) com dois campos:
+  "Nova conversa aguardando resposta no WhatsApp do CT R-BOXE Vitória. Contato: {{1}} Assunto: {{2}}".
+  `{{1}}` é o número do lead formatado (+55 27 99883-3460) e `{{2}}` o resumo do assunto: o motivo da IA, ou o tipo do pedido do pré-filtro com um trecho da mensagem do lead. Uma linha, até 200 caracteres.
+- O lead é avisado na hora da escalação (frase fixa ou resposta da IA).
+- Reaviso uma única vez, `REALERT_AFTER_MIN` (120) minutos depois, se o professor ainda não respondeu. Escalação já respondida não gera aviso nem reaviso.
+- Mensagens vindas de números de `PROFESSOR_NUMBERS` são ignoradas pelo bot (o professor responde o aluno pelo app de Vix, não pela conversa do aviso).
 
 ### 10.8 Follow-up
 

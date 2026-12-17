@@ -44,14 +44,11 @@ async function route(env: Env, deps: WebhookDeps, json: unknown, event: BotEvent
     await recordHistory(env.DB, event.raw);
     return;
   }
-  if (event.kind === "inbound") {
-    if (isAllowed(config, event.msg.waId)) await deps.dispatch(event);
-    return;
-  }
-  if (event.kind === "echo") {
-    if (isAllowed(config, event.waId)) await deps.dispatch(event);
-  }
-  // status e ignored: só ficam em events_raw.
+  const contact = event.kind === "inbound" ? event.msg.waId : event.kind === "echo" ? event.waId : null;
+  if (contact === null) return; // status e ignored: só ficam em events_raw.
+  // Professores recebem os avisos por este número: o que eles escrevem aqui não vai para o bot.
+  if (config.professorNumbers.includes(contact)) return;
+  if (isAllowed(config, contact)) await deps.dispatch(event as Extract<BotEvent, { kind: "inbound" | "echo" }>);
 }
 
 /** Chave de deduplicação: id do evento da YCloud; sem ele, o wamid. */

@@ -156,6 +156,13 @@ describe("handleTurn", () => {
     expect(JSON.stringify(requests[0])).not.toContain("5527911140007");
   });
 
+  it("escalação do pré-filtro guarda resumo com o trecho da mensagem do lead", async () => {
+    const { deps } = makeDeps({ now: t0 }, { claude: claudeReturning([]).claude });
+    await handleTurn(deps, "5527911140024", [msg("5527911140024", "Quero cancelar meu plano")]);
+    const handoff = await env.DB.prepare("SELECT summary FROM handoffs WHERE wa_id = ?").bind("5527911140024").first<{ summary: string }>();
+    expect(handoff?.summary).toBe('Pedido de cancelamento: "Quero cancelar meu plano"');
+  });
+
   it("PARAR faz opt-out", async () => {
     const { claude, requests } = claudeReturning([]);
     const { deps, sent } = makeDeps({ now: t0 }, { claude });
@@ -203,8 +210,9 @@ describe("handleTurn", () => {
     const { deps, sent } = makeDeps({ now: t0 }, { claude });
     expect(await handleTurn(deps, "5527911140023", [msg("5527911140023", "Tenho uma lesão no joelho, posso treinar?")])).toBe("escalated");
     expect(sent[0]?.body).toContain(pergunta);
-    const handoff = await env.DB.prepare("SELECT reason FROM handoffs WHERE wa_id = ?").bind("5527911140023").first<{ reason: string }>();
+    const handoff = await env.DB.prepare("SELECT reason, summary FROM handoffs WHERE wa_id = ?").bind("5527911140023").first<{ reason: string; summary: string }>();
     expect(handoff?.reason).toContain("lesão");
+    expect(handoff?.summary).toBe("lesão");
   });
 
   it("erro da IA escala com a mensagem de erro", async () => {

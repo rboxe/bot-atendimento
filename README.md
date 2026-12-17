@@ -53,7 +53,13 @@ Para rodar local, copie `.dev.vars.example` para `.dev.vars` e use `npx wrangler
    npx wrangler secret put ANTHROPIC_API_KEY
    npx wrangler secret put PROFESSOR_NUMBERS   # ex.: +5527999990001,+5527999990002
    ```
-6. **Template de aviso ao professor:** na YCloud, criar o template de utilidade `aviso_professor` em português (`pt_BR`), com um parâmetro no corpo, por exemplo: "Há {{1}} conversa(s) aguardando resposta no WhatsApp da RBoxe Vix." Esperar a aprovação da Meta.
+6. **Template de aviso ao professor:** na YCloud, criar o template de utilidade `aviso_professor` em português (`pt_BR`), com dois parâmetros no corpo:
+   ```
+   Nova conversa aguardando resposta no WhatsApp do CT R-BOXE Vitória.
+   Contato: {{1}}
+   Assunto: {{2}}
+   ```
+   `{{1}}` recebe o número do lead e `{{2}}` o resumo do assunto. Esperar a aprovação da Meta e só então cadastrar `PROFESSOR_NUMBERS`.
 7. **Conectar o número de Vix** por QR code na YCloud **só depois** dos passos 3 a 5. A Meta envia o histórico de até 6 meses uma única vez, nas 24 h após a conexão, e ele precisa chegar ao webhook.
 8. **Testes reais:** preencher `BUSINESS_PHONE` com o número de Vix, deixar `ALLOWED_NUMBERS` só com o número de teste, mudar `BOT_MODE` para `live` e fazer deploy.
 9. **Lançamento:** uma semana em `shadow` sem lista (revisar com a consulta 5 de `docs/queries.sql`), depois `live`.

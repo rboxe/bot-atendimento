@@ -77,6 +77,12 @@ describe("handleWebhook", () => {
     expect(dispatched[0]).toMatchObject({ kind: "echo", waId: "5527911110005", text: "já te respondo" });
   });
 
+  it("mensagem vinda de um professor não vai para o bot", async () => {
+    const { response, dispatched } = await post(inboundEvent("evt_prof", "+5511966182882", "ok, vou responder"), testEnv({ PROFESSOR_NUMBERS: "+5511966182882" }));
+    expect(response.status).toBe(200);
+    expect(dispatched).toHaveLength(0);
+  });
+
   it("evento de outro número de empresa é ignorado", async () => {
     const { response, dispatched } = await post(inboundEvent("evt_outro_ct", "+5527911110010", "oi"), testEnv({ BUSINESS_PHONE: "+5527999999999" }));
     expect(response.status).toBe(200);

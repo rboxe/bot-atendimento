@@ -1,11 +1,43 @@
 /** Abre um handoff (conversa passada ao professor). Não pausa o bot: só o eco do professor pausa. */
-export async function openHandoff(db: D1Database, conversationId: number, waId: string, reason: string, createdAt: Date): Promise<number> {
+export async function openHandoff(
+  db: D1Database,
+  conversationId: number,
+  waId: string,
+  reason: string,
+  createdAt: Date,
+  summary: string | null = null,
+): Promise<number> {
   const row = await db
-    .prepare("INSERT INTO handoffs (conversation_id, wa_id, reason, created_at, paused_until) VALUES (?1, ?2, ?3, ?4, ?4) RETURNING id")
-    .bind(conversationId, waId, reason, createdAt.getTime())
+    .prepare("INSERT INTO handoffs (conversation_id, wa_id, reason, created_at, paused_until, summary) VALUES (?1, ?2, ?3, ?4, ?4, ?5) RETURNING id")
+    .bind(conversationId, waId, reason, createdAt.getTime(), summary)
     .first<{ id: number }>();
   if (!row) throw new Error(`openHandoff não devolveu id para ${waId}`);
   return row.id;
+}
+
+export interface HandoffInfo {
+  id: number;
+  waId: string;
+  reason: string;
+  summary: string | null;
+  open: boolean;
+  firstAlertAt: Date | null;
+}
+
+export async function getHandoff(db: D1Database, id: number): Promise<HandoffInfo | null> {
+  const row = await db
+    .prepare("SELECT id, wa_id, reason, summary, resolved_at, first_alert_at FROM handoffs WHERE id = ?")
+    .bind(id)
+    .first<{ id: number; wa_id: string; reason: string; summary: string | null; resolved_at: number | null; first_alert_at: number | null }>();
+  if (!row) return null;
+  return {
+    id: row.id,
+    waId: row.wa_id,
+    reason: row.reason,
+    summary: row.summary,
+    open: row.resolved_at === null,
+    firstAlertAt: row.first_alert_at === null ? null : new Date(row.first_alert_at),
+  };
 }
 
 /** Há handoff do contato esperando resposta do professor? */
@@ -41,31 +73,6 @@ export async function resolveHandoffs(db: D1Database, waId: string, at: Date): P
     .bind(at.getTime(), waId)
     .run();
   return result.meta.changes;
-}
-
-export interface OpenHandoff {
-  id: number;
-  waId: string;
-  firstAlertAt: Date | null;
-}
-
-/** Handoffs ainda sem resposta do professor. */
-export async function openHandoffs(db: D1Database): Promise<OpenHandoff[]> {
-  const { results } = await db
-    .prepare("SELECT id, wa_id, first_alert_at FROM handoffs WHERE resolved_at IS NULL ORDER BY created_at")
-    .all<{ id: number; wa_id: string; first_alert_at: number | null }>();
-  return results.map((r) => ({ id: r.id, waId: r.wa_id, firstAlertAt: r.first_alert_at === null ? null : new Date(r.first_alert_at) }));
-}
-
-/** Momento do último aviso enviado aos professores, ou null se nunca houve. */
-export async function lastAlertAt(db: D1Database): Promise<Date | null> {
-  const row = await db.prepare("SELECT MAX(last_alert_at) AS last FROM handoffs").first<{ last: number | null }>();
-  return row?.last ? new Date(row.last) : null;
-}
-
-export async function isHandoffOpen(db: D1Database, id: number): Promise<boolean> {
-  const row = await db.prepare("SELECT resolved_at FROM handoffs WHERE id = ?").bind(id).first<{ resolved_at: number | null }>();
-  return row !== null && row.resolved_at === null;
 }
 
 /** Registra que os handoffs foram avisados em `at`. */

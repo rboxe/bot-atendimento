@@ -73,52 +73,50 @@ describe("onEcho", () => {
 });
 
 describe("runAlerts", () => {
-  it("3 conversas pendentes e 2 professores geram 2 avisos com o total 3", async () => {
+  it("cada escalação gera um aviso por professor com contato e assunto", async () => {
     const clock = { now: t0 };
     const { deps, sent } = makeDeps(clock);
-    for (const waId of ["5527911110011", "5527911110012", "5527911110013"]) {
-      const conv = await newLead(waId, t0);
-      await escalate(deps, waId, conv.id, "pre_filtro");
-    }
+    const a = await newLead("5527911110011", t0);
+    await escalate(deps, "5527911110011", a.id, "ia: Lead pergunta sobre aula particular", undefined, "Lead pergunta sobre aula particular");
+    const b = await newLead("5527911110012", t0);
+    await escalate(deps, "5527911110012", b.id, "cancelamento", undefined, 'Pedido de cancelamento: "quero cancelar"');
     sent.length = 0;
 
     await runAlerts(deps, await dueTasks(env.DB, t0, 50));
 
     const templates = sent.filter((s) => s.kind === "template");
-    expect(templates.map((s) => s.to).sort()).toEqual(["5527933330001", "5527933330002"]);
-    expect(templates.every((s) => s.body === "aviso_professor" && s.params?.[0] === "3")).toBe(true);
+    expect(templates).toHaveLength(4);
+    expect(templates.every((s) => s.body === "aviso_professor")).toBe(true);
+    expect(templates.filter((s) => s.to === "5527933330001").map((s) => s.params)).toEqual([
+      ["+55 27 91111-0011", "Lead pergunta sobre aula particular"],
+      ["+55 27 91111-0012", 'Pedido de cancelamento: "quero cancelar"'],
+    ]);
   });
 
-  it("novo aviso dentro de 15 minutos fica adiado", async () => {
-    const clock = { now: t0 };
-    const { deps, sent } = makeDeps(clock);
-    const first = await newLead("5527911110021", t0);
-    await escalate(deps, "5527911110021", first.id, "pre_filtro");
-    await runAlerts(deps, await dueTasks(env.DB, t0, 50));
+  it("não avisa se o professor já respondeu antes do aviso sair", async () => {
+    const { deps, sent } = makeDeps({ now: t0 });
+    const conv = await newLead("5527911110021", t0);
+    await escalate(deps, "5527911110021", conv.id, "cancelamento", undefined, "Pedido de cancelamento");
+    await onEcho(deps, "5527911110021", "wamid.echo9", "já te respondo", t0);
     sent.length = 0;
-
-    clock.now = at(5 * MIN);
-    const second = await newLead("5527911110022", clock.now);
-    await escalate(deps, "5527911110022", second.id, "pre_filtro");
-    sent.length = 0;
-    await runAlerts(deps, (await dueTasks(env.DB, clock.now, 50)).filter((t) => t.kind === "alert"));
-
+    await runAlerts(deps, await dueTasks(env.DB, at(1), 50));
     expect(sent).toEqual([]);
-    const pending = await dueTasks(env.DB, at(15 * MIN), 50);
-    expect(pending.some((t) => t.kind === "alert" && t.waId === "5527911110022")).toBe(true);
   });
 
-  it("reavisa uma vez se ninguém respondeu em 120 minutos", async () => {
+  it("reavisa uma vez, com o mesmo contato e assunto, se ninguém respondeu em 120 minutos", async () => {
     const clock = { now: t0 };
     const { deps, sent } = makeDeps(clock);
     const conv = await newLead("5527911110031", t0);
-    await escalate(deps, "5527911110031", conv.id, "pre_filtro");
+    await escalate(deps, "5527911110031", conv.id, "cancelamento", undefined, "Pedido de cancelamento");
     await runAlerts(deps, await dueTasks(env.DB, t0, 50));
     sent.length = 0;
 
     clock.now = at(120 * MIN);
     await runAlerts(deps, await dueTasks(env.DB, clock.now, 50));
-    expect(sent.filter((s) => s.kind === "template")).toHaveLength(2);
+    expect(sent.filter((s) => s.kind === "template").map((s) => s.params)).toEqual([
+      ["+55 27 91111-0031", "Pedido de cancelamento"],
+      ["+55 27 91111-0031", "Pedido de cancelamento"],
+    ]);
 
     sent.length = 0;
     clock.now = at(240 * MIN);
@@ -130,7 +128,7 @@ describe("runAlerts", () => {
     const clock = { now: t0 };
     const { deps, sent } = makeDeps(clock);
     const conv = await newLead("5527911110041", t0);
-    await escalate(deps, "5527911110041", conv.id, "pre_filtro");
+    await escalate(deps, "5527911110041", conv.id, "cancelamento", undefined, "Pedido de cancelamento");
     await runAlerts(deps, await dueTasks(env.DB, t0, 50));
     await onEcho(deps, "5527911110041", "wamid.echo3", "respondi", at(30 * MIN));
     sent.length = 0;

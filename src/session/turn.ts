@@ -5,6 +5,7 @@ import { findUnknownValues, formatWarnings } from "../brain/values";
 import { COPY } from "../copy";
 import type { Deps } from "../deps";
 import { scheduleFollowup } from "../followup/followup";
+import { summaryFor } from "../handoff/alert-text";
 import { escalate } from "../handoff/handoff";
 import { setOptOut, upsertContact } from "../store/contacts";
 import { bumpBotReplies, currentConversation, updateAfterReply } from "../store/conversations";
@@ -85,7 +86,7 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
   const escalation = results.find((r) => r.action === "escalate");
   if (escalation && escalation.action === "escalate") {
     report.reason = escalation.reason;
-    await escalate(deps, waId, conversation.id, escalation.reason);
+    await escalate(deps, waId, conversation.id, escalation.reason, undefined, summaryFor(escalation.reason, leadText(fresh)));
     return "escalated";
   }
   const texts = results.flatMap((r) => (r.action === "pass" ? [r.text] : []));
@@ -101,7 +102,7 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
   const today = localDay(now, deps.config.timezone);
   if (conversation.repliesDay === today && conversation.botRepliesToday >= deps.config.maxBotRepliesPerDay) {
     report.reason = "limite_diario";
-    await escalate(deps, waId, conversation.id, "limite_diario");
+    await escalate(deps, waId, conversation.id, "limite_diario", undefined, summaryFor("limite_diario", texts.join(" ")));
     return "limit";
   }
 
@@ -112,7 +113,7 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
   let answer = await askClaude(deps.claude, requestFor(), CLAUDE_TIMEOUT_MS);
   if (!answer.ok) {
     report.reason = `ia_${answer.reason}`;
-    await escalate(deps, waId, conversation.id, report.reason, COPY.aiError);
+    await escalate(deps, waId, conversation.id, report.reason, COPY.aiError, summaryFor(report.reason, turnText));
     return "escalated";
   }
 
@@ -130,7 +131,7 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
     unknown = retry.ok ? findUnknownValues(retry.reply.reply, deps.baseMd, turnText) : ["(sem resposta)"];
     if (!retry.ok || unknown.length > 0) {
       report.reason = "valor_fora_da_base";
-      const escalated = await escalate(deps, waId, conversation.id, report.reason, COPY.priceCheckEscalate);
+      const escalated = await escalate(deps, waId, conversation.id, report.reason, COPY.priceCheckEscalate, summaryFor(report.reason, turnText));
       if (!escalated) await sendAndRecord(deps, waId, conversation.id, COPY.priceCheck, { priceCheck: true });
       return "escalated";
     }
@@ -147,13 +148,13 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
     // A resposta da IA segue o que a base pede para o caso (ex.: perguntar qual é a lesão).
     report.reason = `ia: ${brain.escalate_reason || "pediu professor"}`;
     if (await activePause(deps.db, waId, deps.now())) return "paused";
-    const escalated = await escalate(deps, waId, conversation.id, report.reason, brain.reply);
+    const escalated = await escalate(deps, waId, conversation.id, report.reason, brain.reply, summaryFor(report.reason, turnText));
     if (!escalated) await sendAndRecord(deps, waId, conversation.id, brain.reply, { escalation: report.reason, alreadyOpen: true });
     return "escalated";
   }
   if (brain.confidence < MIN_CONFIDENCE) {
     report.reason = "confianca_baixa";
-    await escalate(deps, waId, conversation.id, report.reason);
+    await escalate(deps, waId, conversation.id, report.reason, undefined, summaryFor(report.reason, turnText));
     return "escalated";
   }
   const warnings = formatWarnings(brain.reply);
@@ -194,6 +195,11 @@ async function sendAndRecord(deps: Deps, waId: string, conversationId: number, t
 async function contactHash(waId: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(waId));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 12);
+}
+
+/** Texto das mensagens do turno, para o resumo do aviso ao professor. */
+function leadText(msgs: InboundMessage[]): string {
+  return msgs.map((m) => m.text ?? "").filter(Boolean).join(" ");
 }
 
 function localDay(date: Date, timezone: string): string {

@@ -1,9 +1,10 @@
 import { COPY } from "../copy";
 import type { Deps } from "../deps";
 import { currentConversation, setStage } from "../store/conversations";
-import { hasOpenHandoff, isHandoffOpen, lastAlertAt, markAlerted, openHandoff, openHandoffs, renewPause, resolveHandoffs } from "../store/handoffs";
+import { getHandoff, hasOpenHandoff, markAlerted, openHandoff, renewPause, resolveHandoffs } from "../store/handoffs";
+import { formatContact, templateParam } from "./alert-text";
 import { insertMessage } from "../store/messages";
-import { cancelTasks, finishTask, rescheduleTask, scheduleTask } from "../store/tasks";
+import { cancelTasks, finishTask, scheduleTask } from "../store/tasks";
 import type { Task } from "../types";
 
 const MIN_MS = 60_000;
@@ -13,7 +14,14 @@ const HOUR_MS = 60 * MIN_MS;
  * Passa a conversa para o professor: avisa o lead e agenda o aviso aos professores. Não pausa o bot.
  * Se já há escalação aberta para o contato, não repete a mensagem nem o aviso. Devolve se escalou agora.
  */
-export async function escalate(deps: Deps, waId: string, conversationId: number, reason: string, leadMessage?: string): Promise<boolean> {
+export async function escalate(
+  deps: Deps,
+  waId: string,
+  conversationId: number,
+  reason: string,
+  leadMessage?: string,
+  summary?: string,
+): Promise<boolean> {
   if (await hasOpenHandoff(deps.db, waId)) return false;
 
   const now = deps.now();
@@ -29,7 +37,7 @@ export async function escalate(deps: Deps, waId: string, conversationId: number,
     meta: { escalation: reason, ...(result.sent ? {} : { shadow: true }) },
   });
 
-  const handoffId = await openHandoff(deps.db, conversationId, waId, reason, now);
+  const handoffId = await openHandoff(deps.db, conversationId, waId, reason, now, summary ?? templateParam(reason));
   await setStage(deps.db, conversationId, "humano");
   await cancelTasks(deps.db, waId, "followup");
   await scheduleTask(deps.db, { kind: "alert", waId, dueAt: now, payload: { handoffId } }, now);
@@ -46,47 +54,35 @@ export async function onEcho(deps: Deps, waId: string, wamid: string, text: stri
 }
 
 /**
- * Executa tarefas de aviso vencidas. Um aviso por vez para todos os professores, com o total de
- * conversas pendentes, respeitando o intervalo mínimo. Reaviso uma única vez por handoff.
+ * Executa tarefas de aviso vencidas: um template por escalação para cada professor, com o contato e o
+ * resumo do assunto. Escalação já resolvida (professor respondeu) é pulada. Reaviso uma única vez.
  */
 export async function runAlerts(deps: Deps, tasks: Task[]): Promise<void> {
-  const alertTasks = tasks.filter((t) => t.kind === "alert" || t.kind === "realert");
-  if (alertTasks.length === 0) return;
   const now = deps.now();
-
-  const last = await lastAlertAt(deps.db);
-  const cooldownEnd = last ? last.getTime() + deps.config.alertCooldownMin * MIN_MS : 0;
-  if (now.getTime() < cooldownEnd) {
-    for (const task of alertTasks) await rescheduleTask(deps.db, task.id, new Date(cooldownEnd));
-    return;
-  }
-
-  // Reavisos de handoffs já resolvidos não contam.
-  const live: Task[] = [];
-  for (const task of alertTasks) {
-    const handoffId = Number(task.payload.handoffId);
-    if (task.kind === "realert" && !(Number.isFinite(handoffId) && (await isHandoffOpen(deps.db, handoffId)))) {
+  for (const task of tasks.filter((t) => t.kind === "alert" || t.kind === "realert")) {
+    const handoff = await getHandoff(deps.db, Number(task.payload.handoffId));
+    if (!handoff || !handoff.open) {
       await finishTask(deps.db, task.id, "skipped");
-    } else {
-      live.push(task);
+      continue;
     }
-  }
-  if (live.length === 0) return;
+    if (deps.config.professorNumbers.length === 0) {
+      console.warn("PROFESSOR_NUMBERS vazio: aviso não enviado");
+      await finishTask(deps.db, task.id, "skipped");
+      continue;
+    }
 
-  const pending = await openHandoffs(deps.db);
-  if (pending.length > 0) {
-    if (deps.config.professorNumbers.length === 0) console.warn("PROFESSOR_NUMBERS vazio: aviso não enviado");
+    const params = [formatContact(handoff.waId), templateParam(handoff.summary ?? handoff.reason)];
     for (const professor of deps.config.professorNumbers) {
-      await deps.outbox.sendTemplate(professor, deps.config.templateAlertName, [String(pending.length)]);
+      await deps.outbox.sendTemplate(professor, deps.config.templateAlertName, params);
     }
-    await markAlerted(deps.db, pending.map((h) => h.id), now);
-    for (const handoff of pending.filter((h) => h.firstAlertAt === null)) {
+    await markAlerted(deps.db, [handoff.id], now);
+    if (task.kind === "alert") {
       await scheduleTask(
         deps.db,
         { kind: "realert", waId: handoff.waId, dueAt: new Date(now.getTime() + deps.config.realertAfterMin * MIN_MS), payload: { handoffId: handoff.id } },
         now,
       );
     }
+    await finishTask(deps.db, task.id, "done");
   }
-  for (const task of live) await finishTask(deps.db, task.id, pending.length > 0 ? "done" : "skipped");
 }
