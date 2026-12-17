@@ -96,8 +96,16 @@ describe("COPY", () => {
   it("pedido para escrever em texto quando chega mídia", () => {
     expect(COPY.mediaRetry).toMatch(/escrever em texto/i);
   });
+  it("pedido de professor e limite diário: sem dizer que não domina o tema, mas o lead pode continuar perguntando", () => {
+    expect(COPY.escalateRequested).not.toMatch(/domínio/);
+    expect(COPY.escalateRequested).toMatch(/pode continuar me perguntando/);
+  });
+  it("aviso de escalação explica que a assistente não domina o tema e que o lead pode continuar perguntando", () => {
+    expect(COPY.escalate).toMatch(/não tenho domínio sobre esse assunto/);
+    expect(COPY.escalate).toMatch(/pode continuar me perguntando/);
+  });
   it("avisos de escalação dizem que o professor vai chamar pelo número dele", () => {
-    for (const text of [COPY.escalate, COPY.aiError, COPY.priceCheckEscalate]) {
+    for (const text of [COPY.escalate, COPY.escalateRequested, COPY.aiError, COPY.priceCheckEscalate]) {
       expect(text).toMatch(/vai te chamar no WhatsApp pelo número dele/);
       expect(text).not.toMatch(/por aqui/);
     }

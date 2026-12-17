@@ -128,7 +128,13 @@ describe("handleTurn", () => {
       expect(await handleTurn(deps, "5527911140005", [msg("5527911140005", `pergunta ${i}?`)])).toBe("replied");
     }
     expect(await handleTurn(deps, "5527911140005", [msg("5527911140005", "mais uma?")])).toBe("limit");
-    expect(sent.at(-1)?.body).toBe(COPY.escalate);
+    expect(sent.at(-1)?.body).toBe(COPY.escalateRequested);
+  });
+
+  it("pedido para falar com professor usa a mensagem sem 'não tenho domínio'", async () => {
+    const { deps, sent } = makeDeps({ now: t0 }, { claude: claudeReturning([]).claude });
+    expect(await handleTurn(deps, "5527911140030", [msg("5527911140030", "Quero falar com um humano")])).toBe("escalated");
+    expect(sent.map((s) => s.body)).toEqual([COPY.escalateRequested]);
   });
 
   it("em shadow grava a resposta marcada e não envia nada", async () => {

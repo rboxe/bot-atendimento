@@ -1,6 +1,10 @@
 /** Textos fixos enviados pelo bot. Sem promessa de prazo. */
 export const COPY = {
-  escalate: "Vou passar sua mensagem para um professor do CT, e ele vai te chamar no WhatsApp pelo número dele em breve.",
+  escalate:
+    "Sou uma assistente virtual e não tenho domínio sobre esse assunto, por isso vou passar sua mensagem para um professor do CT. Ele vai te chamar no WhatsApp pelo número dele em breve.\n\nEnquanto isso, pode continuar me perguntando o que quiser sobre o CT.",
+  /** Para pedido de professor e limite diário, em que "não tenho domínio" não faz sentido. */
+  escalateRequested:
+    "Vou passar sua mensagem para um professor do CT. Ele vai te chamar no WhatsApp pelo número dele em breve.\n\nEnquanto isso, pode continuar me perguntando o que quiser sobre o CT.",
   mediaRetry: "Não consegui ouvir nem ver por aqui. Pode me escrever em texto?",
   optout: "Tudo bem, não vou mais te mandar mensagens automáticas. Se precisar, é só escrever.",
   aiError: "Tive um problema para responder agora. Vou passar sua mensagem para um professor do CT, e ele vai te chamar no WhatsApp pelo número dele em breve.",

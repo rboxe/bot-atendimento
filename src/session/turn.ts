@@ -86,7 +86,8 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
   const escalation = results.find((r) => r.action === "escalate");
   if (escalation && escalation.action === "escalate") {
     report.reason = escalation.reason;
-    await escalate(deps, waId, conversation.id, escalation.reason, undefined, summaryFor(escalation.reason, leadText(fresh)));
+    const leadMessage = escalation.reason === "pedido_humano" ? COPY.escalateRequested : undefined;
+    await escalate(deps, waId, conversation.id, escalation.reason, leadMessage, summaryFor(escalation.reason, leadText(fresh)));
     return "escalated";
   }
   const texts = results.flatMap((r) => (r.action === "pass" ? [r.text] : []));
@@ -102,7 +103,7 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
   const today = localDay(now, deps.config.timezone);
   if (conversation.repliesDay === today && conversation.botRepliesToday >= deps.config.maxBotRepliesPerDay) {
     report.reason = "limite_diario";
-    await escalate(deps, waId, conversation.id, "limite_diario", undefined, summaryFor("limite_diario", texts.join(" ")));
+    await escalate(deps, waId, conversation.id, "limite_diario", COPY.escalateRequested, summaryFor("limite_diario", texts.join(" ")));
     return "limit";
   }
 

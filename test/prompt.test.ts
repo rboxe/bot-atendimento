@@ -82,3 +82,12 @@ describe("buildRequest", () => {
     expect(last).toContain("R$ 199,90");
   });
 });
+
+describe("regras de escalação no prompt", () => {
+  it("pede para dizer que a assistente não domina o tema e que o lead pode continuar perguntando", () => {
+    const req = buildRequest(input());
+    const system = JSON.stringify(req.system);
+    expect(system).toMatch(/não tem domínio sobre esse assunto/);
+    expect(system).toMatch(/pode continuar perguntando/);
+  });
+});
