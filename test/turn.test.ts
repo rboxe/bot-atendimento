@@ -90,7 +90,7 @@ describe("handleTurn", () => {
   it("valor fora da base com escalação já aberta manda só o link dos planos", async () => {
     const { claude } = claudeReturning([reply({ reply: "Custa R$ 199,90." }), reply({ reply: "Custa R$ 189,90." })]);
     const { deps, sent } = makeDeps({ now: t0 }, { claude });
-    await handleTurn(deps, "5527911140022", [msg("5527911140022", "Estou com dor no joelho")]);
+    await handleTurn(deps, "5527911140022", [msg("5527911140022", "Quero cancelar meu plano")]);
     expect(await handleTurn(deps, "5527911140022", [msg("5527911140022", "Quanto custa?")])).toBe("escalated");
     expect(sent.map((s) => s.body)).toEqual([COPY.escalate, COPY.priceCheck]);
   });
@@ -175,23 +175,36 @@ describe("handleTurn", () => {
   it("depois de escalar, continua respondendo outras dúvidas", async () => {
     const { claude } = claudeReturning([reply({ intent: "horario", reply: "Temos aulas à noite, de segunda a sexta." })]);
     const { deps, sent } = makeDeps({ now: t0 }, { claude });
-    expect(await handleTurn(deps, "5527911140016", [msg("5527911140016", "Estou com dor no joelho")])).toBe("escalated");
+    expect(await handleTurn(deps, "5527911140016", [msg("5527911140016", "Quero cancelar meu plano")])).toBe("escalated");
     expect(await handleTurn(deps, "5527911140016", [msg("5527911140016", "E qual o horário da noite?")])).toBe("replied");
     expect(sent.map((s) => s.body)).toEqual([COPY.escalate, expect.stringContaining("Temos aulas à noite, de segunda a sexta.")]);
   });
 
   it("insistir no tema já escalado não repete a mensagem de escalonamento", async () => {
     const { deps, sent } = makeDeps({ now: t0 }, { claude: claudeReturning([]).claude });
-    await handleTurn(deps, "5527911140017", [msg("5527911140017", "Estou com dor no joelho")]);
-    await handleTurn(deps, "5527911140017", [msg("5527911140017", "E aí, posso treinar com essa dor?")]);
+    await handleTurn(deps, "5527911140017", [msg("5527911140017", "Quero cancelar meu plano")]);
+    await handleTurn(deps, "5527911140017", [msg("5527911140017", "E aí, como faço para cancelar?")]);
     expect(sent.map((s) => s.body)).toEqual([COPY.escalate]);
   });
 
-  it("áudio escala com a mensagem de mídia", async () => {
-    const { claude } = claudeReturning([]);
+  it("áudio pede para escrever em texto, sem escalar", async () => {
+    const { claude, requests } = claudeReturning([]);
     const { deps, sent } = makeDeps({ now: t0 }, { claude });
-    expect(await handleTurn(deps, "5527911140010", [msg("5527911140010", undefined, "audio")])).toBe("escalated");
-    expect(sent.map((s) => s.body)).toEqual([COPY.media]);
+    expect(await handleTurn(deps, "5527911140010", [msg("5527911140010", undefined, "audio")])).toBe("media");
+    expect(sent.map((s) => s.body)).toEqual([COPY.mediaRetry]);
+    expect(requests).toEqual([]);
+    const handoffs = await env.DB.prepare("SELECT COUNT(*) AS n FROM handoffs WHERE wa_id = ?").bind("5527911140010").first<{ n: number }>();
+    expect(handoffs?.n).toBe(0);
+  });
+
+  it("quando a IA escala, envia a própria resposta dela e abre a escalação", async () => {
+    const pergunta = "Entendi! Qual é a lesão? Vou passar para a nossa equipe, que te responde por aqui.";
+    const { claude } = claudeReturning([reply({ reply: pergunta, escalate: true, escalate_reason: "lesão" })]);
+    const { deps, sent } = makeDeps({ now: t0 }, { claude });
+    expect(await handleTurn(deps, "5527911140023", [msg("5527911140023", "Tenho uma lesão no joelho, posso treinar?")])).toBe("escalated");
+    expect(sent[0]?.body).toContain(pergunta);
+    const handoff = await env.DB.prepare("SELECT reason FROM handoffs WHERE wa_id = ?").bind("5527911140023").first<{ reason: string }>();
+    expect(handoff?.reason).toContain("lesão");
   });
 
   it("erro da IA escala com a mensagem de erro", async () => {

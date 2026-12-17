@@ -45,8 +45,8 @@ describe("escalate", () => {
   it("usa a mensagem do lead quando informada", async () => {
     const { deps, sent } = makeDeps({ now: t0 });
     const conv = await newLead("5527911110002", t0);
-    await escalate(deps, "5527911110002", conv.id, "media", COPY.media);
-    expect(sent[0]?.body).toBe(COPY.media);
+    await escalate(deps, "5527911110002", conv.id, "valor_fora_da_base", COPY.priceCheckEscalate);
+    expect(sent[0]?.body).toBe(COPY.priceCheckEscalate);
   });
 });
 

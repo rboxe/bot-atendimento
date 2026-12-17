@@ -98,5 +98,7 @@ async function run(inputs: string[]): Promise<EvalOutcome & { reason?: string }>
 
   const r = answer.reply;
   const escalated = r.escalate || r.confidence < MIN_CONFIDENCE;
-  return { escalated, reply: r.reply, reason: r.escalate ? `ia: ${r.escalate_reason}` : `confiança ${r.confidence}` };
+  // Quando a IA escala, a reply dela é enviada ao lead: mostrar junto.
+  const reason = r.escalate ? `ia: ${r.escalate_reason} | enviaria: ${r.reply}` : `confiança ${r.confidence}`;
+  return { escalated, reply: r.reply, reason };
 }

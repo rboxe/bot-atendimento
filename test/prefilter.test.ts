@@ -14,23 +14,22 @@ const msg = (text: string | undefined, type: InboundType = "text"): InboundMessa
 describe("prefilter: escalonamento", () => {
   it.each([
     "Quero cancelar meu plano",
-    "tô com uma lesão no ombro",
-    "lesao",
     "quero falar com um atendente",
     "Posso falar com um professor?",
-    "estou com dor no joelho",
     "fiquei sabendo da cobrança errada",
     "vou no Procon",
   ])("escala %s", (text) => {
     expect(prefilter(msg(text)).action).toBe("escalate");
   });
 
-  it("áudio escala com motivo media", () => {
-    expect(prefilter(msg(undefined, "audio"))).toEqual({ action: "escalate", reason: "media" });
+  it.each(["audio", "image", "video", "document"] as const)("%s pede para escrever em texto", (type) => {
+    expect(prefilter(msg(undefined, type))).toEqual({ action: "media" });
   });
+});
 
-  it.each(["image", "video", "document"] as const)("%s escala com motivo media", (type) => {
-    expect(prefilter(msg(undefined, type))).toEqual({ action: "escalate", reason: "media" });
+describe("prefilter: saúde vai para a IA", () => {
+  it.each(["tô com uma lesão no ombro", "lesao", "estou com dor no joelho", "sou gestante, posso treinar?"])("%s passa para a IA", (text) => {
+    expect(prefilter(msg(text)).action).toBe("pass");
   });
 });
 
@@ -75,7 +74,7 @@ describe("COPY", () => {
   it("apresentação cita o CT RBoxe Vitória, a ajuda do assistente, o professor e o site", () => {
     const text = COPY.disclosure();
     expect(text).toMatch(/assistente virtual/i);
-    expect(text).toContain("CT RBoxe Vitória");
+    expect(text).toContain("CT R-BOXE Vitória");
     expect(text).toMatch(/professor/i);
     expect(text).toContain("rboxe.com.br");
   });
@@ -85,9 +84,16 @@ describe("COPY", () => {
     expect(COPY.disclosure()).not.toMatch(/privacidade/i);
   });
   it("mensagens de conferência de valores apontam para a aba Vitória do site", () => {
-    expect(COPY.priceCheck).toContain("https://rboxe.com.br/#planos");
-    expect(COPY.priceCheck).toContain("*Vitória*");
+    expect(COPY.priceCheck).toContain("https://rboxe.com.br/planos-vitoria");
     expect(COPY.priceCheckEscalate).toContain(COPY.priceCheck);
     expect(COPY.priceCheckEscalate).toMatch(/professor/i);
+  });
+  it("nenhum texto fixo usa o nome fora do padrão", () => {
+    const all = Object.values(COPY).map((v) => (typeof v === "function" ? v("https://x") : v)).join("\n");
+    expect(all).not.toMatch(/RBoxe|RBOX\b|R-BOX\b/);
+  });
+
+  it("pedido para escrever em texto quando chega mídia", () => {
+    expect(COPY.mediaRetry).toMatch(/escrever em texto/i);
   });
 });

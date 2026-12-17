@@ -4,15 +4,15 @@ export type PrefilterResult =
   | { action: "pass"; text: string }
   | { action: "escalate"; reason: string }
   | { action: "optout" }
-  | { action: "ignore" };
+  | { action: "ignore" }
+  | { action: "media" };
 
 const MAX_TEXT_LENGTH = 2000;
 
-/** Temas que vão direto para o professor, comparados como palavras inteiras e sem acento. */
+/** Temas que vão direto para o professor, comparados como palavras inteiras e sem acento. Saúde vai para a IA, que pergunta antes (base de 03/12). */
 const ESCALATE_TERMS: Array<[reason: string, pattern: RegExp]> = [
   ["cancelamento", /\b(cancelar|cancelamento|cancela)\b/],
   ["financeiro", /\b(reembolso|estorno|cobranca|cobrancas|boleto|boletos)\b/],
-  ["saude", /\b(lesao|lesoes|lesionado|lesionada|dor|dores|machucado|machucada|machuquei|gestante|gravida)\b/],
   ["juridico", /\b(procon|advogado|advogada|processo judicial)\b/],
   ["pedido_humano", /\b(atendente|falar com (um |uma |o |a |algum |alguma )?(professor|professora|humano|pessoa|alguem|atendente))\b/],
 ];
@@ -25,7 +25,7 @@ const OPTOUT_PHRASES = /\b(nao quero mais (receber|mensagens?)|pare de me mandar
 export function prefilter(msg: InboundMessage): PrefilterResult {
   if (msg.type === "sticker" || msg.type === "reaction") return { action: "ignore" };
   if (msg.type === "audio" || msg.type === "image" || msg.type === "video" || msg.type === "document") {
-    return { action: "escalate", reason: "media" };
+    return { action: "media" };
   }
 
   const text = (msg.text ?? "").trim();

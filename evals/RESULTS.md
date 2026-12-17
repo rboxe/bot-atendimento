@@ -2,6 +2,19 @@
 
 Rodadas com `npm run eval` contra a API real (Claude Haiku 5.5).
 
+## 2026-12-17: base de 03/12 e ajustes
+
+Base atualizada (aula particular, outras modalidades, roteiros de conversa, novos links) e 4 ajustes: nome "CT R-BOXE" nos textos e no prompt; lesão e saúde vão para a IA, que pergunta e escala com a própria resposta; áudio e foto pedem texto, sem escalar; link do validador para https://rboxe.com.br/planos-vitoria. Três casos novos: aula particular, particular em casa e turma kids (38 no total).
+
+| Rodada | Resultado | Ajuste depois da rodada |
+|---|---|---|
+| 1ª | 37/38 | `rajada` terminou com duas perguntas seguidas: prompt pede uma única pergunta, nunca duas seguidas |
+| 2ª | 37/38 | `plano-anual` terminou com duas perguntas seguidas (varia entre rodadas; no bot só gera aviso no log) |
+
+Custo da 2ª rodada: US$ 0,0093. Nenhuma nova tentativa pelo validador.
+
+Escalações da IA (texto que o lead recebe), revisadas: lesão pergunta qual é antes de encaminhar; desconto, plano 1x e cupom explicam e avisam que a equipe responde por aqui.
+
 ## 2026-12-03: validador de valores no turno
 
 O script de avaliação passou a aplicar o mesmo validador do bot (1 nova tentativa e, se persistir, escalação).

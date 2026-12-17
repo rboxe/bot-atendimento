@@ -43,5 +43,6 @@ export function formatWarnings(reply: string): string[] {
   if (/\*\*|^#{1,6}\s|\[[^\]]+\]\(https?:/m.test(reply)) warnings.push("Markdown que o WhatsApp não formata");
   const emojis = (reply.match(/\p{Extended_Pictographic}/gu) ?? []).length;
   if (emojis > MAX_EMOJIS) warnings.push(`${emojis} emojis (máximo ${MAX_EMOJIS})`);
+  if (/RBoxe|\bRBOX\b|\bR-BOX\b|\bbox\b/.test(reply)) warnings.push("nome fora do padrão (use CT R-BOXE)");
   return warnings;
 }

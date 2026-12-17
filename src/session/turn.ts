@@ -13,7 +13,7 @@ import { insertMessage, recentMessages } from "../store/messages";
 import { cancelTasks } from "../store/tasks";
 import type { InboundMessage, Stage } from "../types";
 
-export type TurnOutcome = "replied" | "escalated" | "paused" | "optout" | "ignored" | "limit" | "off";
+export type TurnOutcome = "replied" | "escalated" | "paused" | "optout" | "ignored" | "limit" | "off" | "media";
 
 const CLAUDE_TIMEOUT_MS = 8_000;
 const MIN_CONFIDENCE = 0.6;
@@ -85,11 +85,18 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
   const escalation = results.find((r) => r.action === "escalate");
   if (escalation && escalation.action === "escalate") {
     report.reason = escalation.reason;
-    await escalate(deps, waId, conversation.id, escalation.reason, escalation.reason === "media" ? COPY.media : undefined);
+    await escalate(deps, waId, conversation.id, escalation.reason);
     return "escalated";
   }
   const texts = results.flatMap((r) => (r.action === "pass" ? [r.text] : []));
-  if (texts.length === 0) return "ignored";
+  if (texts.length === 0) {
+    // Áudio, foto, vídeo ou documento sem texto: pedir para escrever (base de 03/12).
+    if (results.some((r) => r.action === "media")) {
+      await sendAndRecord(deps, waId, conversation.id, COPY.mediaRetry, { mediaRetry: true });
+      return "media";
+    }
+    return "ignored";
+  }
 
   const today = localDay(now, deps.config.timezone);
   if (conversation.repliesDay === today && conversation.botRepliesToday >= deps.config.maxBotRepliesPerDay) {
@@ -111,7 +118,7 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
 
   // Validador: valores (R$, %, horários) precisam existir na base ou na mensagem do lead.
   let unknown = findUnknownValues(answer.reply.reply, deps.baseMd, turnText);
-  if (unknown.length > 0 && !answer.reply.escalate) {
+  if (unknown.length > 0) {
     report.blockedValues = unknown;
     const retry = await askClaude(
       deps.claude,
@@ -136,10 +143,17 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
   report.outputTokens = answer.usage.output_tokens;
   report.cacheReadTokens = answer.usage.cache_read_input_tokens ?? 0;
   const stage: Stage = STAGES.includes(brain.stage as Stage) ? (brain.stage as Stage) : conversation.stage;
-  if (brain.escalate || brain.confidence < MIN_CONFIDENCE) {
-    const reason = brain.escalate ? `ia: ${brain.escalate_reason || "pediu professor"}` : "confianca_baixa";
-    report.reason = reason;
-    await escalate(deps, waId, conversation.id, reason);
+  if (brain.escalate) {
+    // A resposta da IA segue o que a base pede para o caso (ex.: perguntar qual é a lesão).
+    report.reason = `ia: ${brain.escalate_reason || "pediu professor"}`;
+    if (await activePause(deps.db, waId, deps.now())) return "paused";
+    const escalated = await escalate(deps, waId, conversation.id, report.reason, brain.reply);
+    if (!escalated) await sendAndRecord(deps, waId, conversation.id, brain.reply, { escalation: report.reason, alreadyOpen: true });
+    return "escalated";
+  }
+  if (brain.confidence < MIN_CONFIDENCE) {
+    report.reason = "confianca_baixa";
+    await escalate(deps, waId, conversation.id, report.reason);
     return "escalated";
   }
   const warnings = formatWarnings(brain.reply);

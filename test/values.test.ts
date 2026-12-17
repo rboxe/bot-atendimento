@@ -35,4 +35,8 @@ describe("formatWarnings", () => {
       "3 emojis (máximo 2)",
     ]);
   });
+  it("aponta o nome do CT fora do padrão", () => {
+    expect(formatWarnings("Bem-vindo à RBoxe!")).toEqual(["nome fora do padrão (use CT R-BOXE)"]);
+    expect(formatWarnings("Bem-vindo ao CT R-BOXE!")).toEqual([]);
+  });
 });
