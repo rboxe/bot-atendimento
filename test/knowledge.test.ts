@@ -6,7 +6,7 @@ describe("loadKnowledge", () => {
     const base = loadKnowledge();
     expect(base.length).toBeGreaterThan(0);
     expect(base).toContain("R$ 219,90");
-    expect(base).toContain("https://agendamento.nextfit.com.br/88156398-8abe-4588-a287-9cf1e52ee9c7");
+    expect(base).toContain("https://rboxe.com.br/agendar-vitoria");
     expect(base).not.toContain("BASE FICTÍCIA");
   });
 
