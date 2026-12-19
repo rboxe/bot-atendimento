@@ -97,3 +97,11 @@ describe("cumprimento", () => {
     expect(JSON.stringify(buildRequest(input()).system)).toMatch(/Não comece a resposta com cumprimento/);
   });
 });
+
+describe("resumo para o professor", () => {
+  it("escalate_reason é o pedido do lead, para o professor, sem citar base nem o bot", () => {
+    const system = JSON.stringify(buildRequest(input()).system);
+    expect(system).toMatch(/escalate_reason: resumo para o professor/);
+    expect(system).toMatch(/Não mencione a base de conhecimento/);
+  });
+});

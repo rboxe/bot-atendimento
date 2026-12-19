@@ -31,7 +31,7 @@ Responda sempre no formato JSON pedido:
 - intent: preco, horario, localizacao, agendamento, aluno ou outro.
 - stage: novo, interessado, link_enviado ou aluno.
 - escalate: true se um professor precisa assumir.
-- escalate_reason: motivo curto quando escalate for true; senão, texto vazio.
+- escalate_reason: resumo para o professor quando escalate for true; senão, texto vazio. Uma frase curta, com até 150 caracteres, dizendo o que a pessoa quer e os detalhes úteis que ela deu (ex.: "Quer alugar o espaço para ensaio fotográfico num sábado à tarde"). Não mencione a base de conhecimento, o bot, a IA nem o motivo de ter escalado.
 - confidence: de 0 a 1, o quanto você tem certeza de que a resposta está correta e completa.`;
 
 const REPLY_SCHEMA = {
