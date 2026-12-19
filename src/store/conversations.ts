@@ -88,3 +88,8 @@ function toConversation(row: ConversationRow): Conversation {
     repliesDay: row.replies_day,
   };
 }
+
+/** Registra que a conversa já recebeu a apresentação da assistente virtual. */
+export async function markDisclosed(db: D1Database, conversationId: number): Promise<void> {
+  await db.prepare("UPDATE conversations SET ai_disclosed = 1 WHERE id = ?").bind(conversationId).run();
+}

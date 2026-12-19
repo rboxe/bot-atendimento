@@ -8,16 +8,18 @@ import { scheduleFollowup } from "../followup/followup";
 import { summaryFor } from "../handoff/alert-text";
 import { escalate } from "../handoff/handoff";
 import { setOptOut, upsertContact } from "../store/contacts";
-import { bumpBotReplies, currentConversation, updateAfterReply } from "../store/conversations";
+import { bumpBotReplies, currentConversation, markDisclosed, updateAfterReply } from "../store/conversations";
 import { activePause } from "../store/handoffs";
 import { insertMessage, recentMessages } from "../store/messages";
 import { cancelTasks } from "../store/tasks";
-import type { InboundMessage, Stage } from "../types";
+import type { Conversation, InboundMessage, Stage } from "../types";
 
 export type TurnOutcome = "replied" | "escalated" | "paused" | "optout" | "ignored" | "limit" | "off" | "media";
 
 const CLAUDE_TIMEOUT_MS = 8_000;
 const MIN_CONFIDENCE = 0.6;
+/** Intervalo entre a apresentação e a primeira resposta, para chegarem em ordem. */
+const GREETING_GAP_MS = 2_000;
 const HISTORY_SIZE = 12;
 const STAGES: readonly Stage[] = ["novo", "interessado", "link_enviado", "aluno"];
 
@@ -86,6 +88,7 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
   const escalation = results.find((r) => r.action === "escalate");
   if (escalation && escalation.action === "escalate") {
     report.reason = escalation.reason;
+    await greetIfFirst(deps, waId, conversation);
     const leadMessage = escalation.reason === "pedido_humano" ? COPY.escalateRequested : undefined;
     await escalate(deps, waId, conversation.id, escalation.reason, leadMessage, summaryFor(escalation.reason, leadText(fresh)));
     return "escalated";
@@ -94,6 +97,7 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
   if (texts.length === 0) {
     // Áudio, foto, vídeo ou documento sem texto: pedir para escrever (base de 03/12).
     if (results.some((r) => r.action === "media")) {
+      await greetIfFirst(deps, waId, conversation);
       await sendAndRecord(deps, waId, conversation.id, COPY.mediaRetry, { mediaRetry: true });
       return "media";
     }
@@ -103,6 +107,7 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
   const today = localDay(now, deps.config.timezone);
   if (conversation.repliesDay === today && conversation.botRepliesToday >= deps.config.maxBotRepliesPerDay) {
     report.reason = "limite_diario";
+    await greetIfFirst(deps, waId, conversation);
     await escalate(deps, waId, conversation.id, "limite_diario", COPY.escalateRequested, summaryFor("limite_diario", texts.join(" ")));
     return "limit";
   }
@@ -114,6 +119,7 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
   let answer = await askClaude(deps.claude, requestFor(), CLAUDE_TIMEOUT_MS);
   if (!answer.ok) {
     report.reason = `ia_${answer.reason}`;
+    await greetIfFirst(deps, waId, conversation);
     await escalate(deps, waId, conversation.id, report.reason, COPY.aiError, summaryFor(report.reason, turnText));
     return "escalated";
   }
@@ -132,6 +138,7 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
     unknown = retry.ok ? findUnknownValues(retry.reply.reply, deps.baseMd, turnText) : ["(sem resposta)"];
     if (!retry.ok || unknown.length > 0) {
       report.reason = "valor_fora_da_base";
+      await greetIfFirst(deps, waId, conversation);
       const escalated = await escalate(deps, waId, conversation.id, report.reason, COPY.priceCheckEscalate, summaryFor(report.reason, turnText));
       if (!escalated) await sendAndRecord(deps, waId, conversation.id, COPY.priceCheck, { priceCheck: true });
       return "escalated";
@@ -149,12 +156,14 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
     // A resposta da IA segue o que a base pede para o caso (ex.: perguntar qual é a lesão).
     report.reason = `ia: ${brain.escalate_reason || "pediu professor"}`;
     if (await activePause(deps.db, waId, deps.now())) return "paused";
+    await greetIfFirst(deps, waId, conversation);
     const escalated = await escalate(deps, waId, conversation.id, report.reason, brain.reply, summaryFor(report.reason, turnText));
     if (!escalated) await sendAndRecord(deps, waId, conversation.id, brain.reply, { escalation: report.reason, alreadyOpen: true });
     return "escalated";
   }
   if (brain.confidence < MIN_CONFIDENCE) {
     report.reason = "confianca_baixa";
+    await greetIfFirst(deps, waId, conversation);
     await escalate(deps, waId, conversation.id, report.reason, undefined, summaryFor(report.reason, turnText));
     return "escalated";
   }
@@ -164,8 +173,8 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
   // O professor pode ter assumido enquanto a IA respondia.
   if (await activePause(deps.db, waId, deps.now())) return "paused";
 
-  const text = conversation.aiDisclosed ? brain.reply : `${COPY.disclosure(privacyUrl(deps.baseMd))}\n\n${brain.reply}`;
-  await sendAndRecord(deps, waId, conversation.id, text, {
+  await greetIfFirst(deps, waId, conversation);
+  await sendAndRecord(deps, waId, conversation.id, brain.reply, {
     intent: brain.intent,
     stage,
     confidence: brain.confidence,
@@ -177,6 +186,15 @@ async function runTurn(deps: Deps, waId: string, msgs: InboundMessage[], report:
   await bumpBotReplies(deps.db, conversation.id, today);
   if (stage !== "aluno") await scheduleFollowup(deps, waId, deps.now());
   return "replied";
+}
+
+/** Primeira mensagem do bot na conversa: manda a apresentação sozinha e espera um pouco antes da resposta. */
+async function greetIfFirst(deps: Deps, waId: string, conversation: Conversation): Promise<void> {
+  if (conversation.aiDisclosed) return;
+  await sendAndRecord(deps, waId, conversation.id, COPY.disclosure(privacyUrl(deps.baseMd)), { disclosure: true });
+  await markDisclosed(deps.db, conversation.id);
+  conversation.aiDisclosed = true;
+  await deps.sleep(GREETING_GAP_MS);
 }
 
 async function sendAndRecord(deps: Deps, waId: string, conversationId: number, text: string, meta: Record<string, unknown>): Promise<void> {

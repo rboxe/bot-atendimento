@@ -13,6 +13,8 @@ export interface Deps {
   claude: ClaudeLike;
   baseMd: string;
   now(): Date;
+  /** Pausa entre mensagens seguidas (ex.: apresentação e resposta). */
+  sleep(ms: number): Promise<void>;
 }
 
 export function buildDeps(env: Env): Deps {
@@ -25,5 +27,6 @@ export function buildDeps(env: Env): Deps {
     claude: { create: (req, opts) => anthropic.messages.create({ ...req, stream: false }, { signal: opts.signal }) },
     baseMd: loadKnowledge(),
     now: () => new Date(),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   };
 }

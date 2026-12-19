@@ -91,3 +91,9 @@ describe("regras de escalação no prompt", () => {
     expect(system).toMatch(/pode continuar perguntando/);
   });
 });
+
+describe("cumprimento", () => {
+  it("pede para não cumprimentar, porque a apresentação vai à parte", () => {
+    expect(JSON.stringify(buildRequest(input()).system)).toMatch(/Não comece a resposta com cumprimento/);
+  });
+});

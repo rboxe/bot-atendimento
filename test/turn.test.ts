@@ -10,6 +10,7 @@ import type { InboundMessage, InboundType } from "../src/types";
 import { clearDb, makeDeps } from "./helpers/deps";
 
 const t0 = new Date("2026-11-23T15:00:00Z");
+const GREETING = COPY.disclosure();
 let seq = 0;
 const msg = (waId: string, text?: string, type: InboundType = "text"): InboundMessage => ({
   waId,
@@ -56,15 +57,28 @@ function claudeReturning(replies: BrainReply[], onCall?: (req: MessageCreatePara
 beforeEach(clearDb);
 
 describe("handleTurn", () => {
-  it("responde com o texto da IA e o aviso de assistente virtual só na primeira vez", async () => {
+  it("na primeira vez manda a apresentação sozinha, espera 2 s e depois a resposta", async () => {
     const { claude } = claudeReturning([reply(), reply({ reply: "As aulas são de segunda a sábado.", intent: "horario" })]);
-    const { deps, sent } = makeDeps({ now: t0 }, { claude });
+    const { deps, sent, sleeps } = makeDeps({ now: t0 }, { claude });
     expect(await handleTurn(deps, "5527911140001", [msg("5527911140001", "Quanto custa?")])).toBe("replied");
-    expect(sent[0]?.body).toContain("assistente virtual");
-    expect(sent[0]?.body).toContain("O plano mensal custa R$ 999.");
+    expect(sent.map((s) => s.body)).toEqual([GREETING, "O plano mensal custa R$ 999."]);
+    expect(sleeps).toEqual([2_000]);
 
     expect(await handleTurn(deps, "5527911140001", [msg("5527911140001", "E os horários?")])).toBe("replied");
-    expect(sent[1]?.body).toBe("As aulas são de segunda a sábado.");
+    expect(sent.map((s) => s.body).slice(2)).toEqual(["As aulas são de segunda a sábado."]);
+    expect(sleeps).toEqual([2_000]);
+  });
+
+  it("escalação na primeira mensagem também vem depois da apresentação", async () => {
+    const { deps, sent } = makeDeps({ now: t0 }, { claude: claudeReturning([]).claude });
+    expect(await handleTurn(deps, "5527911140040", [msg("5527911140040", "Quero cancelar meu plano")])).toBe("escalated");
+    expect(sent.map((s) => s.body)).toEqual([GREETING, COPY.escalate]);
+  });
+
+  it("opt-out na primeira mensagem não manda apresentação", async () => {
+    const { deps, sent } = makeDeps({ now: t0 }, { claude: claudeReturning([]).claude });
+    expect(await handleTurn(deps, "5527911140041", [msg("5527911140041", "sair")])).toBe("optout");
+    expect(sent.map((s) => s.body)).toEqual([COPY.optout]);
   });
 
   it("valor fora da base gera nova tentativa e envia a resposta corrigida", async () => {
@@ -73,16 +87,16 @@ describe("handleTurn", () => {
     expect(await handleTurn(deps, "5527911140020", [msg("5527911140020", "Quanto custa?")])).toBe("replied");
     expect(requests).toHaveLength(2);
     expect(JSON.stringify(requests[1]?.messages.at(-1))).toContain("R$ 199,90");
-    expect(sent).toHaveLength(1);
-    expect(sent[0]?.body).toContain("Custa R$ 999.");
-    expect(sent[0]?.body).not.toContain("199,90");
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.body).toContain("Custa R$ 999.");
+    expect(sent[1]?.body).not.toContain("199,90");
   });
 
   it("valor fora da base duas vezes manda o link dos planos e chama o professor", async () => {
     const { claude } = claudeReturning([reply({ reply: "Custa R$ 199,90." }), reply({ reply: "Custa R$ 189,90." })]);
     const { deps, sent } = makeDeps({ now: t0 }, { claude });
     expect(await handleTurn(deps, "5527911140021", [msg("5527911140021", "Quanto custa?")])).toBe("escalated");
-    expect(sent.map((s) => s.body)).toEqual([COPY.priceCheckEscalate]);
+    expect(sent.map((s) => s.body)).toEqual([GREETING, COPY.priceCheckEscalate]);
     const handoff = await env.DB.prepare("SELECT reason FROM handoffs WHERE wa_id = ?").bind("5527911140021").first<{ reason: string }>();
     expect(handoff?.reason).toBe("valor_fora_da_base");
   });
@@ -92,14 +106,14 @@ describe("handleTurn", () => {
     const { deps, sent } = makeDeps({ now: t0 }, { claude });
     await handleTurn(deps, "5527911140022", [msg("5527911140022", "Quero cancelar meu plano")]);
     expect(await handleTurn(deps, "5527911140022", [msg("5527911140022", "Quanto custa?")])).toBe("escalated");
-    expect(sent.map((s) => s.body)).toEqual([COPY.escalate, COPY.priceCheck]);
+    expect(sent.map((s) => s.body)).toEqual([GREETING, COPY.escalate, COPY.priceCheck]);
   });
 
   it("confiança baixa escala", async () => {
     const { claude } = claudeReturning([reply({ confidence: 0.5 })]);
     const { deps, sent } = makeDeps({ now: t0 }, { claude });
     expect(await handleTurn(deps, "5527911140002", [msg("5527911140002", "Vocês têm desconto?")])).toBe("escalated");
-    expect(sent.map((s) => s.body)).toEqual([COPY.escalate]);
+    expect(sent.map((s) => s.body)).toEqual([GREETING, COPY.escalate]);
   });
 
   it("pausa ativa não responde", async () => {
@@ -134,7 +148,7 @@ describe("handleTurn", () => {
   it("pedido para falar com professor usa a mensagem sem 'não tenho domínio'", async () => {
     const { deps, sent } = makeDeps({ now: t0 }, { claude: claudeReturning([]).claude });
     expect(await handleTurn(deps, "5527911140030", [msg("5527911140030", "Quero falar com um humano")])).toBe("escalated");
-    expect(sent.map((s) => s.body)).toEqual([COPY.escalateRequested]);
+    expect(sent.map((s) => s.body)).toEqual([GREETING, COPY.escalateRequested]);
   });
 
   it("em shadow grava a resposta marcada e não envia nada", async () => {
@@ -190,21 +204,21 @@ describe("handleTurn", () => {
     const { deps, sent } = makeDeps({ now: t0 }, { claude });
     expect(await handleTurn(deps, "5527911140016", [msg("5527911140016", "Quero cancelar meu plano")])).toBe("escalated");
     expect(await handleTurn(deps, "5527911140016", [msg("5527911140016", "E qual o horário da noite?")])).toBe("replied");
-    expect(sent.map((s) => s.body)).toEqual([COPY.escalate, expect.stringContaining("Temos aulas à noite, de segunda a sexta.")]);
+    expect(sent.map((s) => s.body)).toEqual([GREETING, COPY.escalate, expect.stringContaining("Temos aulas à noite, de segunda a sexta.")]);
   });
 
   it("insistir no tema já escalado não repete a mensagem de escalonamento", async () => {
     const { deps, sent } = makeDeps({ now: t0 }, { claude: claudeReturning([]).claude });
     await handleTurn(deps, "5527911140017", [msg("5527911140017", "Quero cancelar meu plano")]);
     await handleTurn(deps, "5527911140017", [msg("5527911140017", "E aí, como faço para cancelar?")]);
-    expect(sent.map((s) => s.body)).toEqual([COPY.escalate]);
+    expect(sent.map((s) => s.body)).toEqual([GREETING, COPY.escalate]);
   });
 
   it("áudio pede para escrever em texto, sem escalar", async () => {
     const { claude, requests } = claudeReturning([]);
     const { deps, sent } = makeDeps({ now: t0 }, { claude });
     expect(await handleTurn(deps, "5527911140010", [msg("5527911140010", undefined, "audio")])).toBe("media");
-    expect(sent.map((s) => s.body)).toEqual([COPY.mediaRetry]);
+    expect(sent.map((s) => s.body)).toEqual([GREETING, COPY.mediaRetry]);
     expect(requests).toEqual([]);
     const handoffs = await env.DB.prepare("SELECT COUNT(*) AS n FROM handoffs WHERE wa_id = ?").bind("5527911140010").first<{ n: number }>();
     expect(handoffs?.n).toBe(0);
@@ -215,7 +229,7 @@ describe("handleTurn", () => {
     const { claude } = claudeReturning([reply({ reply: pergunta, escalate: true, escalate_reason: "lesão" })]);
     const { deps, sent } = makeDeps({ now: t0 }, { claude });
     expect(await handleTurn(deps, "5527911140023", [msg("5527911140023", "Tenho uma lesão no joelho, posso treinar?")])).toBe("escalated");
-    expect(sent[0]?.body).toContain(pergunta);
+    expect(sent[1]?.body).toContain(pergunta);
     const handoff = await env.DB.prepare("SELECT reason, summary FROM handoffs WHERE wa_id = ?").bind("5527911140023").first<{ reason: string; summary: string }>();
     expect(handoff?.reason).toContain("lesão");
     expect(handoff?.summary).toBe("lesão");
@@ -225,7 +239,7 @@ describe("handleTurn", () => {
     const claude: ClaudeLike = { create: async () => { throw new Error("529 overloaded"); } };
     const { deps, sent } = makeDeps({ now: t0 }, { claude });
     expect(await handleTurn(deps, "5527911140011", [msg("5527911140011", "Quanto custa?")])).toBe("escalated");
-    expect(sent.map((s) => s.body)).toEqual([COPY.aiError]);
+    expect(sent.map((s) => s.body)).toEqual([GREETING, COPY.aiError]);
   });
 
   it("mensagem repetida (mesmo wamid) é ignorada", async () => {
@@ -234,7 +248,7 @@ describe("handleTurn", () => {
     const m = msg("5527911140012", "Quanto custa?");
     await handleTurn(deps, "5527911140012", [m]);
     expect(await handleTurn(deps, "5527911140012", [m])).toBe("ignored");
-    expect(sent).toHaveLength(1);
+    expect(sent).toHaveLength(2);
   });
 
   it("agenda follow-up depois de responder", async () => {

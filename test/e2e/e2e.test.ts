@@ -72,8 +72,9 @@ describe("ponta a ponta", () => {
     await runTurnNow("5527944440001");
 
     expect(anthropicCalls).toBe(1);
-    expect(texts()).toHaveLength(1);
-    expect(texts()[0]).toContain("R$ 219,90");
+    expect(texts()).toHaveLength(2);
+    expect(texts()[1]).toContain("R$ 219,90");
+    expect(texts()[0]).toContain("assistente virtual");
     expect(ycloudSends[0]?.to).toBe("+5527944440001");
   });
 
@@ -90,7 +91,7 @@ describe("ponta a ponta", () => {
     await webhook(inboundEvent("e2e_3", "+5527944440003", "quero cancelar meu plano"));
     await runTurnNow("5527944440003");
 
-    expect(texts()).toEqual([COPY.escalate]);
+    expect(texts()).toEqual([expect.stringContaining("assistente virtual"), COPY.escalate]);
     const task = await env.DB.prepare("SELECT kind FROM tasks WHERE wa_id = ? AND kind = 'alert'").bind("5527944440003").first<{ kind: string }>();
     expect(task?.kind).toBe("alert");
   });

@@ -215,7 +215,7 @@ Os nomes marcados "confirmar" devem ser conferidos na [referência de webhooks d
 
 Sem placeholders (decisão do dono, 2026-11-23). Desde 2026-12-03, um validador confere a resposta antes do envio: valores em R$, porcentagens e horários precisam existir na base ou na mensagem do lead. Se não existirem, o bot pede 1 nova resposta ao Claude informando o valor barrado; se falhar de novo, envia o link https://rboxe.com.br/#planos (pedindo para tocar em *Vitória*) e escala para o professor (só o link, se já houver escalação aberta). Tamanho (90 palavras), número de perguntas, Markdown e emojis só geram aviso no log.
 
-1. Primeira resposta da sessão (sem mensagem nos últimos 2 dias): prefixar o aviso fixo "Oi! Sou a assistente virtual da RBoxe..." com o link da política de privacidade **(decisão do Claude: texto e duração da sessão)**.
+1. Primeira mensagem do bot na sessão (sem mensagem nos últimos 2 dias): a apresentação fixa "Oi! 👋 Sou a assistente virtual do *CT R-BOXE Vitória*..." vai **como mensagem separada**, 2 s antes da resposta, inclusive quando o bot escala ou pede texto no lugar de mídia. Opt-out não leva apresentação. A IA não cumprimenta na resposta (decisão do dono em 2026-12-19).
 2. Enviar como uma única mensagem de texto pela YCloud.
 3. Gravar a resposta, a etapa e incrementar `bot_replies_today`.
 4. Se a etapa virou `link_enviado` ou o lead ficou sem responder, agendar follow-up (10.8).

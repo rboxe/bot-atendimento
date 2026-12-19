@@ -18,6 +18,7 @@ export const PROFESSORS = "+5527933330001,+5527933330002";
 export function makeDeps(clock: { now: Date }, options: { claude?: ClaudeLike; vars?: Partial<Record<keyof Env, string>>; sent?: boolean } = {}) {
   const sent: Sent[] = [];
   const requests: MessageCreateParams[] = [];
+  const sleeps: number[] = [];
   const result = async (): Promise<SendResult> =>
     options.sent === false ? { wamid: `shadow-${sent.length}`, sent: false } : { wamid: `wamid.out${sent.length}`, sent: true };
   const deps: Deps = {
@@ -36,8 +37,9 @@ export function makeDeps(clock: { now: Date }, options: { claude?: ClaudeLike; v
     },
     baseMd: "BASE DE TESTE: plano mensal R$ 999.",
     now: () => clock.now,
+    sleep: async (ms) => void sleeps.push(ms),
   };
-  return { deps, sent, requests };
+  return { deps, sent, requests, sleeps };
 }
 
 export async function clearDb(): Promise<void> {
