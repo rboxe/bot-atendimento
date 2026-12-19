@@ -139,7 +139,7 @@ Há um único ambiente na Cloudflare: o Worker `bot-atendimento` com o banco `bo
 - **Deploy:** `wrangler deploy`, que também aplica a migração do Durable Object e o Cron.
 - **Tabelas:** `wrangler d1 migrations apply DB --remote`.
 - **Segredos:** `wrangler secret put <NOME>`.
-- **Testes reais em produção sem afetar alunos:** `ALLOWED_NUMBERS` com o WhatsApp pessoal do dono (`+5527998833460`, único número permitido no momento). Os demais contatos são ignorados pelo bot e continuam sendo atendidos pelos professores no app.
+- **Testes reais em produção sem afetar alunos:** `ALLOWED_NUMBERS` com o WhatsApp pessoal do dono (`+5527998833460`, único número permitido no momento). Os demais contatos são ignorados pelo bot e continuam sendo atendidos pelos professores no app. Em 2026-12-18 o dono validou os testes e liberou o bot para todos os números (`ALLOWED_NUMBERS` vazia, `live`, sem a semana em `shadow`).
 - **Logs:** `wrangler tail`.
 
 ## 9. Dados (D1)
