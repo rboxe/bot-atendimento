@@ -12,8 +12,8 @@ describe("loadConfig", () => {
     expect(config.botMode).toBe("off");
     expect(config.humanPauseHours).toBe(2);
     expect(config.escalationCloseHours).toBe(24);
-    expect(config.debounceMinMs).toBe(45_000);
-    expect(config.debounceMaxMs).toBe(45_000);
+    expect(config.debounceMinMs).toBe(35_000);
+    expect(config.debounceMaxMs).toBe(35_000);
     expect(config.maxBotRepliesPerDay).toBe(30);
     expect(config.timezone).toBe("America/Sao_Paulo");
   });

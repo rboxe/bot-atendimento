@@ -125,7 +125,7 @@ Tudo que muda por ambiente ou por CT fica fora do código.
 | `TIMEZONE` | `America/Sao_Paulo` | Dia local do limite de respostas e horário da limpeza diária |
 | `HUMAN_PAUSE_HOURS` | `2` | Pausa renovada a cada resposta do professor pelo app (eco) |
 | `MAX_BOT_REPLIES_PER_DAY` | `30` | Limite por contato antes de escalar (era 6; decisão do dono em 2026-12-03) |
-| `DEBOUNCE_MIN_MS` / `DEBOUNCE_MAX_MS` | `45000` / `45000` | Espera para juntar mensagens (45 s, decisão do dono em 2026-11-30) |
+| `DEBOUNCE_MIN_MS` / `DEBOUNCE_MAX_MS` | `35000` / `35000` | Espera para juntar mensagens (35 s; era 45 s, decisão do dono em 2026-12-18) |
 | `ESCALATION_CLOSE_HOURS` | `24` | Escalação aberta é fechada depois disso (substitui o reaviso, decisão do dono em 2026-12-17) |
 | `FOLLOWUP_AFTER_HOURS` | `20` | Follow-up dentro da janela |
 | `TEMPLATE_ALERT_NAME` | nome do template de utilidade | |
